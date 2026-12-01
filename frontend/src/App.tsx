@@ -3,6 +3,7 @@ import { PAGES, Sidebar, type PageId } from "./components/Sidebar";
 import { useMetricsSocket } from "./hooks/useMetricsSocket";
 import { KoiPond } from "./koi/KoiPond";
 import { Login } from "./pages/Login";
+import { Docker } from "./pages/Docker";
 import { Overview } from "./pages/Overview";
 import { Upcoming } from "./pages/Upcoming";
 import { api } from "./services/api";
@@ -18,7 +19,7 @@ function Cockpit() {
   const { me, logout } = useAuth();
   const [page, setPage] = useState<PageId>(pageFromHash);
   const [info, setInfo] = useState<SystemInfo | null>(null);
-  const { latest, series, state, agentError } = useMetricsSocket(Boolean(me));
+  const { latest, series, state, agentError, docker } = useMetricsSocket(Boolean(me));
 
   useEffect(() => {
     const onHash = () => setPage(pageFromHash());
@@ -49,6 +50,8 @@ function Cockpit() {
       <main className="min-w-0 flex-1">
         {page === "overview" ? (
           <Overview latest={latest} series={series} info={info} agentError={agentError} />
+        ) : page === "docker" ? (
+          <Docker docker={docker} isAdmin={me.role === "admin"} />
         ) : (
           <Upcoming page={page} />
         )}

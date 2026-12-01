@@ -1,55 +1,83 @@
-"""Smoke test do koi-agent pelo socket. Só leitura.
+"""Smoke test do koi-agent e do koi-docker-reader pelo socket. Só leitura.
 
-    sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py            # root: deve funcionar
-    python3 agent-smoke.py --expect-denied                                  # usuário comum: deve ser barrado
+    sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py                    # agent: sistema
+    sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --docker           # agent -> reader -> Docker
+    sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --reader           # reader direto (sem agent)
+    python3 agent-smoke.py --expect-denied [caminho]                               # usuário comum: barrado
 """
 
 import json
 import socket
 import sys
 
-SOCK = "/run/koi/agent.sock"
+AGENT_SOCK = "/run/koi/agent.sock"
+READER_SOCK = "/run/koi-docker/reader.sock"
 
 
 def main() -> int:
-    expect_denied = "--expect-denied" in sys.argv
-    path = next((a for a in sys.argv[1:] if a.startswith("/")), SOCK)
+    args = sys.argv[1:]
+    expect_denied = "--expect-denied" in args
+    reader_mode = "--reader" in args
+    docker_mode = "--docker" in args or reader_mode
+    path = next((a for a in args if a.startswith("/")), READER_SOCK if reader_mode else AGENT_SOCK)
+
     s = socket.socket(socket.AF_UNIX)
     try:
         s.connect(path)
     except PermissionError:
-        print("negado pelas permissões do socket (esperado para usuário fora do grupo koi)" if expect_denied else "FALHA: sem permissão")
+        print("negado pelas permissões do socket (esperado para usuário sem acesso)" if expect_denied else "FALHA: sem permissão")
         return 0 if expect_denied else 1
     f = s.makefile("rwb")
 
-    def call(req: dict) -> dict | None:
+    def call(op: str, params: dict | None = None) -> dict | None:
         try:
-            f.write(json.dumps(req).encode() + b"\n")
+            f.write(json.dumps({"id": "s1", "op": op, "params": params or {}}).encode() + b"\n")
             f.flush()
             line = f.readline()
         except (ConnectionResetError, BrokenPipeError):
-            return None  # o agent fecha a conexão de quem não está autorizado
+            return None  # o servidor fecha a conexão de quem não está autorizado
         return json.loads(line) if line else None
 
-    first = call({"id": "s1", "op": "system.info"})
+    first = call("docker.info" if docker_mode else "system.info")
     if first is None:
-        print("conexão encerrada pelo agent (SO_PEERCRED recusou)" if expect_denied else "FALHA: agent fechou a conexão")
+        print("conexão encerrada pelo servidor (SO_PEERCRED recusou)" if expect_denied else "FALHA: o servidor fechou a conexão")
         return 0 if expect_denied else 1
     if expect_denied:
-        print("FALHA: o agent respondeu a um cliente que deveria ser barrado")
+        print("FALHA: o servidor respondeu a um cliente que deveria ser barrado")
         return 1
 
     ok = True
-    print("info:", first["ok"], first.get("result", {}).get("os"))
-    ok &= first["ok"]
-    snap = call({"id": "s2", "op": "system.snapshot"})
-    ok &= bool(snap and snap["ok"])
-    if snap and snap["ok"]:
-        d = snap["result"]
-        print("snapshot: cpu", d["cpu"]["percent"], "mem", d["memory"]["percent"], "discos", [x["mountpoint"] for x in d["disks"]])
-    bad = call({"id": "s3", "op": "shell.exec", "params": {"cmd": "id"}})
-    print("op fora da allowlist:", bad and bad["error"]["code"])
-    ok &= bool(bad and not bad["ok"] and bad["error"]["code"] == "unknown_op")
+    if docker_mode:
+        print("docker.info:", first["ok"], (first.get("result") or {}).get("version"), first.get("error") or "")
+        ok &= first["ok"]
+        listing = call("docker.containers.list")
+        ok &= bool(listing and listing["ok"])
+        if listing and listing["ok"]:
+            print("containers:", [(c["name"], c["state"], c["health"]) for c in listing["result"]])
+            dump = json.dumps(listing["result"])
+            for forbidden in ('"Env"', '"Cmd"', '"Entrypoint"', '"Binds"', '"Source"'):
+                if forbidden in dump:
+                    print("FALHA: campo proibido na saída:", forbidden)
+                    ok = False
+        for op in ("docker.containers.kill", "docker.containers.exec", "shell.exec"):
+            bad = call(op, {"ref": "x"})
+            print(f"{op}:", bad and bad["error"]["code"])
+            ok &= bool(bad and not bad["ok"] and bad["error"]["code"] == "unknown_op")
+        if reader_mode:
+            other = call("system.snapshot")  # o reader não executa operações de sistema
+            print("system.snapshot no reader:", other and other["error"]["code"])
+            ok &= bool(other and other["error"]["code"] == "unknown_op")
+    else:
+        print("info:", first["ok"], first.get("result", {}).get("os"))
+        ok &= first["ok"]
+        snap = call("system.snapshot")
+        ok &= bool(snap and snap["ok"])
+        if snap and snap["ok"]:
+            d = snap["result"]
+            print("snapshot: cpu", d["cpu"]["percent"], "mem", d["memory"]["percent"], "discos", [x["mountpoint"] for x in d["disks"]])
+        bad = call("shell.exec", {"cmd": "id"})
+        print("op fora da allowlist:", bad and bad["error"]["code"])
+        ok &= bool(bad and not bad["ok"] and bad["error"]["code"] == "unknown_op")
     print("RESULTADO:", "ok" if ok else "FALHA")
     return 0 if ok else 1
 

@@ -4,7 +4,7 @@ import asyncio
 import json
 from typing import Any
 
-from koi_shared import MAX_FRAME_BYTES, OPS, AgentRequest, AgentResponse
+from koi_shared import MAX_RESPONSE_BYTES, OPS, AgentRequest, AgentResponse
 from pydantic import ValidationError
 
 from app.core.config import get_settings
@@ -16,6 +16,11 @@ class AgentError(Exception):
         super().__init__(f"{code}: {message}")
         self.code = code
         self.message = message
+
+
+# Cadeia de timeouts, de dentro para fora: Docker 10 s < agent->reader 12 s <
+# handler do agent 15 s < API 18 s. Assim o erro chega tipado de quem falhou.
+DOCKER_OP_TIMEOUT = 18.0
 
 
 class AgentClient:
@@ -34,15 +39,18 @@ class AgentClient:
             raise AgentError("invalid_params", str(exc)) from exc
 
         request = AgentRequest(id=new_id(), op=op, params=validated.model_dump(mode="json"))
+        timeout = DOCKER_OP_TIMEOUT if spec.service == "docker" else self.timeout
         try:
-            return await asyncio.wait_for(self._roundtrip(request), timeout=self.timeout)
+            return await asyncio.wait_for(self._roundtrip(request), timeout=timeout)
         except TimeoutError as exc:
             raise AgentError("timeout", "o agent não respondeu a tempo") from exc
         except (FileNotFoundError, ConnectionRefusedError, PermissionError) as exc:
             raise AgentError("unavailable", "agent indisponível") from exc
+        except (asyncio.LimitOverrunError, ValueError) as exc:  # linha acima do limite
+            raise AgentError("bad_response", "resposta do agent acima do limite") from exc
 
     async def _roundtrip(self, request: AgentRequest) -> Any:
-        reader, writer = await asyncio.open_unix_connection(self.socket_path, limit=MAX_FRAME_BYTES)
+        reader, writer = await asyncio.open_unix_connection(self.socket_path, limit=MAX_RESPONSE_BYTES)
         try:
             writer.write(request.model_dump_json().encode() + b"\n")
             await writer.drain()

@@ -20,6 +20,9 @@ STATE=/opt/koi-control/.install-state
 UNIT=/etc/systemd/system/koi-agent.service
 UNIT_MARKER="Description=koi-control host agent"
 AGENT_GECOS="koi-control agent"
+READER_UNIT=/etc/systemd/system/koi-docker-reader.service
+READER_MARKER="Description=koi-control docker reader"
+READER_GECOS="koi-control docker reader"
 
 APPLY=0
 [[ ${1:-} == "--apply" ]] && APPLY=1
@@ -50,6 +53,17 @@ if command -v docker >/dev/null; then
 fi
 
 section "systemd"
+# o reader sai antes do agent (o agent depende do socket dele, nunca o contrário)
+if [[ -f $READER_UNIT ]] && grep -qF "$READER_MARKER" "$READER_UNIT"; then
+  run systemctl disable --now koi-docker-reader.service
+  run rm -f "$READER_UNIT"
+  run systemctl daemon-reload
+  run systemctl reset-failed koi-docker-reader.service || true
+elif [[ -e $READER_UNIT ]]; then
+  keep "$READER_UNIT (não tem a assinatura do koi-control)"
+else
+  keep "nenhuma unit koi-docker-reader"
+fi
 if [[ -f $UNIT ]] && grep -qF "$UNIT_MARKER" "$UNIT"; then
   run systemctl disable --now koi-agent.service
   run rm -f "$UNIT"
@@ -66,6 +80,11 @@ if [[ -d /run/koi ]] && [[ $(stat -c %U /run/koi) == koi-agent ]]; then
   run rm -rf /run/koi
 else
   keep "/run/koi (ausente ou não pertence a koi-agent)"
+fi
+if [[ -d /run/koi-docker ]] && [[ $(stat -c %U /run/koi-docker) == koi-dockerro ]]; then
+  run rm -rf /run/koi-docker
+else
+  keep "/run/koi-docker (ausente ou não pertence a koi-dockerro)"
 fi
 if [[ -f $STATE ]]; then
   run rm -rf /opt/koi-control
@@ -87,6 +106,23 @@ fi
 keep "~/koi-control-audit (impressões digitais: servem para conferir o rollback)"
 
 section "Usuário e grupo"
+if [[ ${ST[CREATED_READER_USER]:-0} == 1 ]] && getent passwd koi-dockerro >/dev/null \
+  && [[ $(getent passwd koi-dockerro | cut -d: -f5) == "$READER_GECOS" ]]; then
+  run userdel koi-dockerro
+else
+  keep "usuário koi-dockerro (não criado por esta instalação ou não confere)"
+fi
+if [[ ${ST[CREATED_READER_GROUP]:-0} == 1 ]] && [[ $(getent group koi-reader | cut -d: -f3) == "${ST[READER_GID]:-x}" ]]; then
+  rmembers=$(getent group koi-reader | cut -d: -f4)
+  rprimary=$(awk -F: -v g="${ST[READER_GID]}" '$4==g && $1!="koi-dockerro"{print $1}' /etc/passwd)
+  if [[ -z $rmembers && -z $rprimary ]]; then
+    run groupdel koi-reader
+  else
+    keep "grupo koi-reader (tem membros fora do koi-control: ${rmembers}${rprimary:+ $rprimary})"
+  fi
+else
+  keep "grupo koi-reader (não criado por esta instalação ou gid não confere)"
+fi
 if [[ ${ST[CREATED_USER]:-0} == 1 ]] && getent passwd koi-agent >/dev/null \
   && [[ $(getent passwd koi-agent | cut -d: -f5) == "$AGENT_GECOS" ]]; then
   run userdel koi-agent

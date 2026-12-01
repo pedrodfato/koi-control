@@ -22,7 +22,7 @@ echo "== 2/5 testes da API dentro da imagem (container descartÃ¡vel, a imagem nÃ
 docker run --rm -u 0 -v "$PWD":/repo:ro --entrypoint sh "$IMAGE" -c '
   set -e
   mkdir -p /tmp/r && cd /repo
-  tar --exclude=.venv --exclude=node_modules --exclude=frontend --exclude=release -cf - . | tar -xf - -C /tmp/r
+  tar --exclude=.venv --exclude=node_modules --exclude=frontend/dist --exclude=release -cf - . | tar -xf - -C /tmp/r
   pip install -q pytest httpx >/dev/null 2>&1
   cd /tmp/r/backend && python -m pytest -q -p no:warnings -p no:cacheprovider'
 

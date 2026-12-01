@@ -96,6 +96,9 @@ docker network ls --format '{{.Name}}' | sort | while read -r n; do
   docker network inspect "$n" --format '  {{.Name}} id={{.Id}} driver={{.Driver}} subnets={{range .IPAM.Config}}{{.Subnet}} {{end}}'
 done
 
+echo "## Grupo docker (o koi-control não pode alterar)"
+echo "membros: $(getent group docker | cut -d: -f4)"
+
 echo "## Daemon Docker"
 file_hash /etc/docker/daemon.json
 for f in /etc/systemd/system/docker.service.d/*; do [[ -e $f ]] && file_hash "$f"; done

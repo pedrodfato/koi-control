@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Atualiza a API para a imagem em ~/koi-control-image. Para na primeira falha.
-#   sudo bash ~/koi-control-src/deployment/scripts/update-api.sh
+#   sudo bash ~/koi-control-src/deployment/scripts/update-api.sh [--baseline ARQUIVO]
+# --baseline: fingerprint de referência (padrão ~/koi-control-audit/00-antes.txt)
 # Não remove a imagem anterior: o ID dela fica em ~/koi-control-audit/previous-image-id
 # para voltar atrás ou removê-la depois (ver docs/deploy.md, "Atualizar a API").
 set -euo pipefail
@@ -11,6 +12,12 @@ IMG_DIR=$home/koi-control-image
 AUDIT=$home/koi-control-audit
 DEPLOY=/opt/koi-control/src/deployment
 FP=$home/koi-control-src/deployment/scripts/fingerprint.sh
+
+BASELINE=$AUDIT/00-antes.txt
+if [[ ${1:-} == --baseline ]]; then
+  BASELINE=${2:?informe o arquivo de --baseline}
+fi
+[[ -f $BASELINE ]] || { echo "baseline não encontrado: $BASELINE"; exit 2; }
 
 step() { printf '\n== %s\n' "$*"; }
 
@@ -63,7 +70,7 @@ step "fingerprint"
 out=$AUDIT/U-$(date -u +%Y%m%dT%H%M%SZ).txt
 bash "$FP" --match "$(cat "$AUDIT/hermes-match")" >"$out"
 chown "$SUDO_USER": "$out"
-diff "$AUDIT/00-antes.txt" "$out" && echo "Hermes/UFW/SSH/Docker intactos"
+diff "$BASELINE" "$out" && echo "Hermes/UFW/SSH/Docker intactos (comparado com $(basename "$BASELINE"))"
 
 step "pronto"
 echo "versão anterior (para voltar atrás): $(cat "$AUDIT/previous-image-id" 2>/dev/null || echo nenhuma)"

@@ -9,7 +9,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-MAX_FRAME_BYTES = 1 << 20  # 1 MiB por linha
+MAX_FRAME_BYTES = 1 << 20  # 1 MiB por linha de REQUISIÇÃO
+# respostas podem ser maiores (lista de containers, logs filtrados); continuam limitadas
+MAX_RESPONSE_BYTES = 4 << 20
 
 REQUEST_ID_PATTERN = r"^[A-Za-z0-9-]{1,64}$"
 OP_NAME_PATTERN = r"^[a-z]+(\.[a-z_]+){1,3}$"

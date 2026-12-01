@@ -21,7 +21,7 @@ log = logging.getLogger("koi_agent")
 class AgentServer:
     def __init__(self, config: AgentConfig, registry: Registry | None = None) -> None:
         self.config = config
-        self.registry = registry or Registry()
+        self.registry = registry or Registry(config.docker_reader_socket)
         self._server: asyncio.base_events.Server | None = None
 
     async def start(self) -> None:

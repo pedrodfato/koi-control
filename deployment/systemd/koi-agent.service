@@ -10,11 +10,14 @@ Type=simple
 # cada privilégio novo será adicionado aqui com justificativa.
 User=koi-agent
 Group=koi
+# só para alcançar o socket do koi-docker-reader (/run/koi-docker); NUNCA o grupo docker
+SupplementaryGroups=koi-reader
 ExecStart=/opt/koi-control/agent/.venv/bin/koi-agent
 Environment=KOI_AGENT_SOCKET=/run/koi/agent.sock
 Environment=KOI_AGENT_SOCKET_GROUP=koi
 # uid do usuário da imagem da API (deployment/Dockerfile)
 Environment=KOI_AGENT_ALLOWED_UIDS=10001
+Environment=KOI_AGENT_DOCKER_READER_SOCKET=/run/koi-docker/reader.sock
 Restart=on-failure
 RestartSec=2
 

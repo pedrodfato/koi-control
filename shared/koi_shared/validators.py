@@ -29,3 +29,7 @@ Pid = Annotated[int, Field(gt=1, le=4_194_304)]
 
 # usado por operações que leem logs
 LogLines = Annotated[int, Field(ge=1, le=5000)]
+
+# logs do Docker: teto de linhas e janela de tempo (sem follow nesta fase)
+LogTail = Annotated[int, Field(ge=1, le=1000)]
+LogSinceSeconds = Annotated[int, Field(ge=0, le=86_400)]

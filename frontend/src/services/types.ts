@@ -61,4 +61,82 @@ export type History = {
   disk_root_pct: (number | null)[];
 };
 
-export type WsMessage = { type: "snapshot"; data: Snapshot } | { type: "agent_status"; ok: false; error: string };
+export type WsMessage =
+  | { type: "snapshot"; data: Snapshot }
+  | { type: "agent_status"; ok: false; error: string }
+  | { type: "docker"; data: DockerSnapshot };
+
+export type DockerStats = {
+  cpu_percent: number;
+  mem_used: number;
+  mem_limit: number;
+  mem_percent: number;
+  net_rx_bps: number;
+  net_tx_bps: number;
+  blk_read_bps: number;
+  blk_write_bps: number;
+  pids: number;
+};
+
+export type DockerPort = { container_port: string | null; protocol: string | null; host_ip: string | null; host_port: string | null };
+
+export type DockerContainer = {
+  id: string | null;
+  name: string;
+  image: string | null;
+  state: string | null;
+  running: boolean;
+  health: string;
+  started_at: string | null;
+  restart_count: number;
+  ports: DockerPort[];
+  networks: string[];
+  compose_project: string | null;
+  compose_service: string | null;
+  stats: DockerStats | null;
+};
+
+export type DockerContainerDetail = DockerContainer & {
+  image_id: string | null;
+  created: string | null;
+  finished_at: string | null;
+  exit_code: number | null;
+  restart_policy: string | null;
+  health_failing_streak: number | null;
+  mounts: { type: string | null; destination: string | null; rw: boolean; name: string | null }[];
+  limits: Record<string, number | null>;
+};
+
+export type DockerSnapshot = { available: boolean; error: string | null; ts: number | null; containers: DockerContainer[] };
+
+export type DockerSummary = {
+  available: boolean;
+  error: string | null;
+  info: { version: string | null; api_version: string | null; images: number | null; cgroup_version: string | null } | null;
+  total: number;
+  running: number;
+  stopped: number;
+  unhealthy: number;
+};
+
+export type DockerImage = { id: string | null; tags: string[]; size: number | null; created: number | null; containers: number | null; dangling: boolean };
+
+export type DockerLogs = {
+  name: string;
+  tail: number;
+  since_seconds: number;
+  truncated: boolean;
+  lines: { stream: string; ts: string | null; text: string }[];
+};
+
+export type DockerHistory = {
+  bucket: number;
+  t: number[];
+  cpu: number[];
+  mem_used: number[];
+  mem_limit: number[];
+  net_rx: number[];
+  net_tx: number[];
+  blk_read: number[];
+  blk_write: number[];
+};

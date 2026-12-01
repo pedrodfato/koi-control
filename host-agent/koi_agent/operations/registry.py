@@ -1,8 +1,8 @@
 """Liga cada operação do contrato a uma função local.
 
-Uma operação só roda se estiver em ``koi_shared.OPS`` *e* tiver handler aqui.
-Os parâmetros são validados de novo com o modelo do contrato, mesmo que a API
-já tenha validado: o agent não confia em quem está do outro lado do socket.
+Uma operação só roda se estiver em ``koi_shared.OPS``, pertencer ao serviço
+deste processo *e* tiver handler aqui. Os parâmetros são validados de novo com
+o modelo do contrato: nenhum servidor confia em quem está do outro lado do socket.
 """
 
 from collections.abc import Callable
@@ -11,7 +11,7 @@ from typing import Any
 from koi_shared import OPS
 from pydantic import BaseModel, ValidationError
 
-from koi_agent.collectors.system import SystemCollector
+Handler = Callable[[BaseModel], Any]
 
 
 class OpError(Exception):
@@ -21,25 +21,22 @@ class OpError(Exception):
         self.message = message
 
 
-Handler = Callable[[BaseModel], Any]
+class ContractRegistry:
+    """Base comum do koi-agent e do koi-docker-reader."""
 
-
-class Registry:
-    def __init__(self) -> None:
-        self.system = SystemCollector()
-        self._handlers: dict[str, Handler] = {
-            "agent.ping": lambda _p: {"pong": True},
-            "system.info": lambda _p: self.system.info(),
-            "system.snapshot": lambda _p: self.system.snapshot(),
-        }
-        missing = set(self._handlers) - set(OPS)
+    def __init__(self, handlers: dict[str, Handler]) -> None:
+        missing = set(handlers) - set(OPS)
         if missing:
             raise RuntimeError(f"handlers sem contrato: {sorted(missing)}")
+        self._handlers = handlers
 
     def resolve(self, op: str, raw_params: dict) -> tuple[Handler, BaseModel]:
         spec = OPS.get(op)
         handler = self._handlers.get(op)
         if spec is None or handler is None:
+            raise OpError("unknown_op", f"operação não permitida: {op}")
+        if spec.mutating:
+            # defesa extra: nesta fase nenhum servidor executa operação mutável
             raise OpError("unknown_op", f"operação não permitida: {op}")
         try:
             params = spec.params.model_validate(raw_params)
@@ -49,3 +46,24 @@ class Registry:
             )
             raise OpError("invalid_params", detail) from exc
         return handler, params
+
+
+class Registry(ContractRegistry):
+    """koi-agent: operações de sistema locais; docker.* só encaminhadas ao reader."""
+
+    def __init__(self, docker_reader_socket: str = "/run/koi-docker/reader.sock") -> None:
+        # import local: o coletor puxa psutil, que o reader não precisa carregar
+        from koi_agent.collectors.system import SystemCollector
+        from koi_agent.operations.docker_forward import ReaderForwarder
+
+        self.system = SystemCollector()
+        forwarder = ReaderForwarder(docker_reader_socket)
+        handlers: dict[str, Handler] = {
+            "agent.ping": lambda _p: {"pong": True},
+            "system.info": lambda _p: self.system.info(),
+            "system.snapshot": lambda _p: self.system.snapshot(),
+        }
+        for name, spec in OPS.items():
+            if spec.service == "docker":
+                handlers[name] = forwarder.handler(name)
+        super().__init__(handlers)

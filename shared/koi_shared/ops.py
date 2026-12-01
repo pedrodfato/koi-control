@@ -1,8 +1,12 @@
 """Registro de operações: a allowlist única do sistema.
 
-A API só envia operações que estão aqui, e o agent só executa operações que
-estão aqui *e* que ele mesmo implementa. Qualquer outro nome é rejeitado nos
-dois lados.
+A API só envia operações que estão aqui. Quem executa depende de ``service``:
+- "agent":  o koi-agent executa localmente (sem privilégios);
+- "docker": o koi-agent só encaminha para o koi-docker-reader, que é o único
+            processo com acesso ao socket do Docker.
+Qualquer outro nome é rejeitado na API, no agent e no reader.
+
+Nesta fase NENHUMA operação Docker é mutável (test_docker_contract garante).
 """
 
 from dataclasses import dataclass
@@ -10,11 +14,36 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from koi_shared.validators import ContainerRef, LogSinceSeconds, LogTail
+
 Role = Literal["admin", "viewer"]
+Service = Literal["agent", "docker"]
 
 
 class NoParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class ContainerParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ref: ContainerRef
+
+
+class StatsParams(BaseModel):
+    """Sem ``ref``: estatísticas de todos os containers em execução."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ref: ContainerRef | None = None
+
+
+class LogsParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ref: ContainerRef
+    tail: LogTail = 200
+    since_seconds: LogSinceSeconds = 0  # 0 = sem filtro de tempo
 
 
 @dataclass(frozen=True)
@@ -23,13 +52,21 @@ class OpSpec:
     params: type[BaseModel]
     mutating: bool
     min_role: Role
+    service: Service
     description: str
 
 
 _SPECS = [
-    OpSpec("agent.ping", NoParams, False, "viewer", "Verifica se o agent responde"),
-    OpSpec("system.info", NoParams, False, "viewer", "Hostname, SO, kernel, CPU"),
-    OpSpec("system.snapshot", NoParams, False, "viewer", "CPU, RAM, disco, rede, uptime, temperatura"),
+    OpSpec("agent.ping", NoParams, False, "viewer", "agent", "Verifica se o agent responde"),
+    OpSpec("system.info", NoParams, False, "viewer", "agent", "Hostname, SO, kernel, CPU"),
+    OpSpec("system.snapshot", NoParams, False, "viewer", "agent", "CPU, RAM, disco, rede, uptime, temperatura"),
+    OpSpec("docker.info", NoParams, False, "viewer", "docker", "Versão e contagens do Docker"),
+    OpSpec("docker.containers.list", NoParams, False, "viewer", "docker", "Containers (todos), estado e health"),
+    OpSpec("docker.containers.inspect", ContainerParams, False, "viewer", "docker", "Detalhe filtrado de um container"),
+    OpSpec("docker.containers.stats", StatsParams, False, "viewer", "docker", "CPU, memória, rede, disco, PIDs"),
+    # logs podem conter dados sensíveis: só admin, e a API audita cada leitura
+    OpSpec("docker.containers.logs", LogsParams, False, "admin", "docker", "Logs recentes (tail), sem follow"),
+    OpSpec("docker.images.list", NoParams, False, "viewer", "docker", "Imagens, tamanho e uso"),
 ]
 
 OPS: dict[str, OpSpec] = {spec.name: spec for spec in _SPECS}

@@ -1,6 +1,7 @@
 # Deploy do koi-control na VPS
 
-> **Status: aguardando aprovação final.** Nada deste documento foi executado na VPS.
+> **Status: executado na VPS em 2026-12-01 (fase 1).** O módulo Docker tem plano próprio em
+> [deploy-docker-module.md](deploy-docker-module.md), aguardando aprovação.
 
 ## Regras deste deploy
 

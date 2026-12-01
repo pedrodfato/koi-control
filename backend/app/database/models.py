@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -66,3 +66,22 @@ class MetricSample(Base):
     net_rx: Mapped[float] = mapped_column(Float)
     net_tx: Mapped[float] = mapped_column(Float)
     load1: Mapped[float] = mapped_column(Float)
+
+
+class DockerSample(Base):
+    """Amostra por container. A chave é o NOME (estável quando o container é recriado)."""
+
+    __tablename__ = "docker_samples"
+    __table_args__ = (Index("ix_docker_samples_name_ts", "name", "ts"),)
+
+    ts: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    container_id: Mapped[str] = mapped_column(String(64))
+    cpu: Mapped[float] = mapped_column(Float)
+    mem_used: Mapped[float] = mapped_column(Float)
+    mem_limit: Mapped[float] = mapped_column(Float)
+    # taxas em bytes/s (calculadas pela API a partir dos totais do Docker)
+    net_rx: Mapped[float] = mapped_column(Float)
+    net_tx: Mapped[float] = mapped_column(Float)
+    blk_read: Mapped[float] = mapped_column(Float)
+    blk_write: Mapped[float] = mapped_column(Float)

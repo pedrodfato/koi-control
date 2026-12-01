@@ -1,0 +1,71 @@
+[Unit]
+Description=koi-control docker reader (Docker somente leitura, operações tipadas)
+After=docker.service
+# Sem Requires=: com o Docker parado o reader responde "docker_unavailable"
+
+[Service]
+Type=simple
+# Único processo do koi-control com acesso ao socket do Docker. O grupo docker
+# vale SÓ para este serviço (SupplementaryGroups): o /etc/group não muda e o
+# usuário koi-dockerro, fora deste serviço, não tem acesso ao Docker.
+# Acesso ao socket do Docker equivale a root: por isso o código só faz GET em
+# URLs fixas, só aceita o koi-agent (SO_PEERCRED) e só devolve campos filtrados.
+User=koi-dockerro
+Group=koi-reader
+SupplementaryGroups=docker
+ExecStart=/opt/koi-control/agent/.venv/bin/koi-docker-reader
+Environment=KOI_DOCKER_READER_SOCKET=/run/koi-docker/reader.sock
+Environment=KOI_DOCKER_READER_SOCKET_GROUP=koi-reader
+Environment=KOI_DOCKER_READER_ALLOWED_USERS=koi-agent
+Environment=KOI_DOCKER_SOCKET=/run/docker.sock
+Restart=on-failure
+RestartSec=2
+
+# /run/koi-docker: koi-dockerro:koi-reader 0750. Não é montado no container da API.
+RuntimeDirectory=koi-docker
+RuntimeDirectoryMode=0750
+
+# NUNCA ative PrivateUsers=: quebraria o SO_PEERCRED e o acesso ao socket do Docker.
+
+# --- privilégios: nenhum ---
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+# --- sistema de arquivos (o connect() no socket do Docker funciona mesmo read-only) ---
+ProtectSystem=strict
+ReadWritePaths=/run/koi-docker
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+
+# --- kernel ---
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RemoveIPC=yes
+
+# --- rede e syscalls: só Unix sockets ---
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete @raw-io @reboot @swap @module @clock
+SystemCallErrorNumber=EPERM
+
+# --- recursos ---
+MemoryMax=128M
+CPUQuota=20%
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target
