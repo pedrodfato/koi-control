@@ -75,8 +75,9 @@ sudo cat /opt/koi-control/.install-state
 
 ```bash
 sudo cp -r ~/koi-control-src /opt/koi-control/src.new
-sudo install -m 0600 -o root -g root /opt/koi-control/src/deployment/.env /opt/koi-control/src.new/deployment/.env
 sudo chown -R root:root /opt/koi-control/src.new && sudo chmod -R u+rwX,go+rX,go-w /opt/koi-control/src.new
+# o .env entra DEPOIS do chmod -R (senão ganharia go+r)
+sudo install -m 0600 -o root -g root /opt/koi-control/src/deployment/.env /opt/koi-control/src.new/deployment/.env
 sudo find /opt/koi-control/src.new -name .env -exec stat -c '%a %U:%G %n' {} \;   # 600 root:root
 sudo mv /opt/koi-control/src /opt/koi-control/src.pre-docker
 sudo mv /opt/koi-control/src.new /opt/koi-control/src

@@ -72,6 +72,8 @@ export function Docker({ docker, isAdmin }: Props) {
   }, [docker?.available]);
 
   const containers = useMemo(() => docker?.containers ?? [], [docker]);
+  // sem limite configurado, o Docker reporta a RAM do host como "limite"
+  const hostTotal = summary?.info?.mem_total ?? null;
   const counts = useMemo(
     () => ({
       running: containers.filter((c) => c.running).length,
@@ -157,7 +159,12 @@ export function Docker({ docker, isAdmin }: Props) {
                         <>
                           <div className="mb-1 text-ink-2">
                             {bytes(c.stats.mem_used)}
-                            {c.stats.mem_limit ? <span className="text-ink-3"> / {bytes(c.stats.mem_limit)}</span> : null}
+                            {c.stats.mem_limit ? (
+                              <span className="text-ink-3">
+                                {" "}
+                                {hostTotal && c.stats.mem_limit >= hostTotal ? `· sem limite (host ${bytes(hostTotal)})` : `/ ${bytes(c.stats.mem_limit)}`}
+                              </span>
+                            ) : null}
                           </div>
                           <Meter value={c.stats.mem_percent} label={`Memória de ${c.name}`} />
                         </>
@@ -303,9 +310,18 @@ function ContainerDetail({ name, isAdmin }: { name: string; isAdmin: boolean }) 
           <p className="py-6 text-center text-sm text-ink-3">O histórico aparece depois de alguns minutos de coleta.</p>
         ) : (
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-            <TimeChart t={hist!.t} values={cpuV} series={CPU_S} height={140} yFormat={(v) => `${v}%`} ariaLabel={`CPU de ${name}`} />
-            <TimeChart t={hist!.t} values={memV} series={MEM_S} height={140} yFormat={(v) => bytes(v, 0)} ariaLabel={`Memória de ${name}`} />
-            <TimeChart t={hist!.t} values={netV} series={NET_S} height={140} yFormat={(v) => rate(v)} ariaLabel={`Rede de ${name}`} />
+            <div>
+              <h3 className="mb-2 font-mono text-[11px] uppercase tracking-[0.18em] text-ink-3">CPU</h3>
+              <TimeChart t={hist!.t} values={cpuV} series={CPU_S} height={140} yFormat={(v) => `${v}%`} ariaLabel={`CPU de ${name}`} />
+            </div>
+            <div>
+              <h3 className="mb-2 font-mono text-[11px] uppercase tracking-[0.18em] text-ink-3">Memória</h3>
+              <TimeChart t={hist!.t} values={memV} series={MEM_S} height={140} yFormat={(v) => bytes(v, 0)} ariaLabel={`Memória de ${name}`} />
+            </div>
+            <div>
+              <h3 className="mb-2 font-mono text-[11px] uppercase tracking-[0.18em] text-ink-3">Rede</h3>
+              <TimeChart t={hist!.t} values={netV} series={NET_S} height={140} yFormat={(v) => rate(v)} ariaLabel={`Rede de ${name}`} />
+            </div>
           </div>
         )}
       </Panel>
@@ -381,7 +397,10 @@ function LogsPanel({ name }: { name: string }) {
         <>
           {logs.truncated && <p className="mb-2 text-xs text-warn">▲ Saída cortada no limite de tamanho. Reduza o número de linhas ou o período.</p>}
           {logs.lines.length === 0 ? (
-            <p className="text-sm text-ink-3">Nenhuma linha no período escolhido.</p>
+            <p className="text-sm text-ink-3">
+              Nenhuma linha de stdout/stderr neste período. Tente um período maior. Se continuar vazio, o
+              aplicativo provavelmente grava os logs em arquivo dentro do container, e não na saída padrão.
+            </p>
           ) : (
             // texto puro: o React escapa tudo; nada de HTML vindo dos logs
             <pre className="max-h-[28rem] overflow-auto rounded-lg bg-pond/80 p-3 font-mono text-[11px] leading-relaxed">

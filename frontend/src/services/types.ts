@@ -112,7 +112,7 @@ export type DockerSnapshot = { available: boolean; error: string | null; ts: num
 export type DockerSummary = {
   available: boolean;
   error: string | null;
-  info: { version: string | null; api_version: string | null; images: number | null; cgroup_version: string | null } | null;
+  info: { version: string | null; api_version: string | null; images: number | null; cgroup_version: string | null; mem_total: number | null } | null;
   total: number;
   running: number;
   stopped: number;
