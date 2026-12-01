@@ -1,0 +1,15 @@
+# Contexto mínimo do build: nada gerado localmente entra na imagem.
+.git
+.venv
+release
+**/node_modules
+**/dist
+**/build
+**/*.egg-info
+**/__pycache__
+**/.pytest_cache
+**/data
+**/*.db
+**/*.db-*
+**/.env
+deployment/compose.override*

@@ -1,0 +1,74 @@
+# API do koi-control. Sem Docker socket, sem root, sem porta pública.
+#   cd deployment && docker compose -p koi-control up -d --build
+#
+# "name" fixo: o projeto NUNCA herda o nome do diretório. Assim `down` só enxerga
+# recursos com o rótulo com.docker.compose.project=koi-control.
+name: koi-control
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    image: koi-control-api:latest
+    # a imagem chega por `docker load`; nunca buscar em registry (evita pegar uma
+    # "koi-control-api" de terceiros no Docker Hub)
+    pull_policy: never
+    container_name: koi-control-api
+    restart: unless-stopped
+    # uid fixo da imagem + gid do grupo "koi" do host (dono do socket do agent).
+    # Sem group_add: nenhum grupo suplementar.
+    user: "10001:${KOI_GID:?defina KOI_GID com o gid do grupo koi}"
+    env_file: .env
+    environment:
+      KOI_SECRET_KEY_FILE: /run/secrets/koi_secret_key
+    secrets:
+      - koi_secret_key
+    ports:
+      # só loopback: o acesso é pelo túnel SSH. Docker ignora o UFW em portas
+      # publicadas, então NUNCA troque isto por "8443:8000".
+      - "127.0.0.1:8443:8000"
+    volumes:
+      - koi-data:/data
+      # diretório (não o arquivo) para sobreviver a reinícios do agent.
+      # :ro não impede connect() no socket; impede qualquer escrita no diretório.
+      - /run/koi:/run/koi:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      io.koi-control.project: koi-control
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [koi]
+
+secrets:
+  koi_secret_key:
+    # root:koi 0440 no host. Em Compose sem Swarm o secret é um bind mount
+    # read-only que preserva dono e modo; o gid koi do container permite a leitura.
+    file: /opt/koi-control/secrets/koi_secret_key
+
+volumes:
+  koi-data:
+    labels:
+      io.koi-control.project: koi-control
+
+networks:
+  koi:
+    labels:
+      io.koi-control.project: koi-control

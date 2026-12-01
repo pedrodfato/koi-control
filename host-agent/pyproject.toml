@@ -1,0 +1,19 @@
+[project]
+name = "koi-agent"
+version = "0.1.0"
+description = "Host agent do koi-control: executa operações tipadas via Unix socket"
+requires-python = ">=3.12"
+dependencies = ["koi-shared", "psutil>=6.0", "pydantic>=2.9"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+koi-agent = "koi_agent.main:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["koi_agent*"]

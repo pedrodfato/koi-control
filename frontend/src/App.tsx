@@ -1,0 +1,73 @@
+import { useEffect, useState } from "react";
+import { PAGES, Sidebar, type PageId } from "./components/Sidebar";
+import { useMetricsSocket } from "./hooks/useMetricsSocket";
+import { KoiPond } from "./koi/KoiPond";
+import { Login } from "./pages/Login";
+import { Overview } from "./pages/Overview";
+import { Upcoming } from "./pages/Upcoming";
+import { api } from "./services/api";
+import { AuthProvider, useAuth } from "./services/auth";
+import type { SystemInfo } from "./services/types";
+
+function pageFromHash(): PageId {
+  const id = location.hash.slice(1);
+  return PAGES.some((p) => p.id === id) ? (id as PageId) : "overview";
+}
+
+function Cockpit() {
+  const { me, logout } = useAuth();
+  const [page, setPage] = useState<PageId>(pageFromHash);
+  const [info, setInfo] = useState<SystemInfo | null>(null);
+  const { latest, series, state, agentError } = useMetricsSocket(Boolean(me));
+
+  useEffect(() => {
+    const onHash = () => setPage(pageFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    if (state === "live" && !info) api.get<SystemInfo>("/api/system/info").then(setInfo).catch(() => undefined);
+  }, [state, info]);
+
+  const select = (id: PageId) => {
+    location.hash = id;
+    setPage(id);
+  };
+
+  if (!me) return null;
+  return (
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4 p-4 lg:flex-row">
+      <Sidebar
+        current={page}
+        onSelect={select}
+        hostname={info?.hostname}
+        username={me.username}
+        socket={state}
+        onLogout={logout}
+      />
+      <main className="min-w-0 flex-1">
+        {page === "overview" ? (
+          <Overview latest={latest} series={series} info={info} agentError={agentError} />
+        ) : (
+          <Upcoming page={page} />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Gate() {
+  const { me, loading } = useAuth();
+  if (loading) return null;
+  return me ? <Cockpit /> : <Login />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <KoiPond />
+      <Gate />
+    </AuthProvider>
+  );
+}

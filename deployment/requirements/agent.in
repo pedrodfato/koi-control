@@ -1,0 +1,5 @@
+# Dependências de terceiros do host-agent (espelho de host-agent/pyproject.toml, SEM koi-shared).
+# Regerar: deployment/requirements/lock.sh
+psutil>=6.0
+pydantic>=2.9
+setuptools>=75

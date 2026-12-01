@@ -1,0 +1,84 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "uplot/dist/uPlot.min.css";
+
+@theme {
+  --font-display: "Bricolage Grotesque Variable", ui-sans-serif, sans-serif;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* lago */
+  --color-pond: #081416;
+  --color-glass: rgba(10, 22, 24, 0.7);
+  --color-glass-strong: rgba(10, 22, 24, 0.86);
+  --color-rim: rgba(143, 165, 168, 0.16);
+  --color-rim-strong: rgba(143, 165, 168, 0.3);
+
+  /* tinta */
+  --color-ink: #ede4d3;
+  --color-ink-2: #b4c2c3;
+  --color-ink-3: #8fa5a8;
+
+  /* koi e água: as duas séries dos gráficos (validadas no modo escuro) */
+  --color-koi: #d9702a;
+  --color-koi-bright: #f08a3c;
+  --color-water: #3a9bc8;
+  --color-leaf: #86a97f;
+
+  /* status: reservados, sempre com ícone + texto */
+  --color-ok: #86a97f;
+  --color-warn: #e0a43a;
+  --color-crit: #e0533d;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-pond);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* painel de vidro: o fundo tem alpha 0.7; o conteúdo continua 100% opaco */
+.glass {
+  background: var(--color-glass);
+  border: 1px solid var(--color-rim);
+  border-radius: 14px;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-koi-bright);
+  outline-offset: 2px;
+}
+
+/* uPlot no tema do lago */
+.u-legend {
+  display: none;
+}
+.uplot .u-cursor-x,
+.uplot .u-cursor-y {
+  border-color: rgba(237, 228, 211, 0.25) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

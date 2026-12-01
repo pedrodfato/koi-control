@@ -1,0 +1,13 @@
+[project]
+name = "koi-shared"
+version = "0.1.0"
+description = "Contrato tipado entre a API do koi-control e o host-agent"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.9"]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["koi_shared"]

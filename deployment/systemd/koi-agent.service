@@ -1,0 +1,71 @@
+[Unit]
+Description=koi-control host agent (operações tipadas via Unix socket)
+After=network.target
+# Docker não é dependência: o agent sobe mesmo com o Docker parado
+
+[Service]
+Type=simple
+# Fase 1 é só leitura (/proc, /sys, statvfs): tudo legível por qualquer usuário.
+# Por isso o agent NÃO roda como root. Quando entrarem operações de escrita,
+# cada privilégio novo será adicionado aqui com justificativa.
+User=koi-agent
+Group=koi
+ExecStart=/opt/koi-control/agent/.venv/bin/koi-agent
+Environment=KOI_AGENT_SOCKET=/run/koi/agent.sock
+Environment=KOI_AGENT_SOCKET_GROUP=koi
+# uid do usuário da imagem da API (deployment/Dockerfile)
+Environment=KOI_AGENT_ALLOWED_UIDS=10001
+Restart=on-failure
+RestartSec=2
+
+# /run/koi: koi-agent:koi 0750. Preservado entre reinícios para o bind mount do container continuar válido.
+RuntimeDirectory=koi
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+
+# NUNCA ative PrivateUsers=: dentro de um user namespace o agent passa a ver o
+# uid 10001 do container como 65534 e (corretamente) recusa todas as conexões.
+
+# --- privilégios: nenhum ---
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+# --- sistema de arquivos ---
+ProtectSystem=strict
+ReadWritePaths=/run/koi
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+
+# --- kernel ---
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RemoveIPC=yes
+
+# --- rede e syscalls ---
+# o agent só usa o próprio Unix socket; tráfego de rede vem de /proc/net/dev
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete @raw-io @reboot @swap @module @clock
+SystemCallErrorNumber=EPERM
+
+# --- recursos ---
+MemoryMax=128M
+CPUQuota=20%
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target
