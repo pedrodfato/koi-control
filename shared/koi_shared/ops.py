@@ -60,6 +60,8 @@ _SPECS = [
     OpSpec("agent.ping", NoParams, False, "viewer", "agent", "Verifica se o agent responde"),
     OpSpec("system.info", NoParams, False, "viewer", "agent", "Hostname, SO, kernel, CPU"),
     OpSpec("system.snapshot", NoParams, False, "viewer", "agent", "CPU, RAM, disco, rede, uptime, temperatura"),
+    # só /proc; o agent nunca lê cmdline, environ nem cwd (costumam carregar segredos)
+    OpSpec("processes.list", NoParams, False, "viewer", "agent", "Processos: PID, usuário, CPU, RAM, estado, threads"),
     OpSpec("docker.info", NoParams, False, "viewer", "docker", "Versão e contagens do Docker"),
     OpSpec("docker.containers.list", NoParams, False, "viewer", "docker", "Containers (todos), estado e health"),
     OpSpec("docker.containers.inspect", ContainerParams, False, "viewer", "docker", "Detalhe filtrado de um container"),

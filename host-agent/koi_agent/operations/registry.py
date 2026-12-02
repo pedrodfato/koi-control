@@ -53,15 +53,18 @@ class Registry(ContractRegistry):
 
     def __init__(self, docker_reader_socket: str = "/run/koi-docker/reader.sock") -> None:
         # import local: o coletor puxa psutil, que o reader não precisa carregar
+        from koi_agent.collectors.processes import ProcessCollector
         from koi_agent.collectors.system import SystemCollector
         from koi_agent.operations.docker_forward import ReaderForwarder
 
         self.system = SystemCollector()
+        self.processes = ProcessCollector()
         forwarder = ReaderForwarder(docker_reader_socket)
         handlers: dict[str, Handler] = {
             "agent.ping": lambda _p: {"pong": True},
             "system.info": lambda _p: self.system.info(),
             "system.snapshot": lambda _p: self.system.snapshot(),
+            "processes.list": lambda _p: self.processes.list(),
         }
         for name, spec in OPS.items():
             if spec.service == "docker":
