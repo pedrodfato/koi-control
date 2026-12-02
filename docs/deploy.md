@@ -313,6 +313,31 @@ Garantias do script:
   `deployment/requirements/lock.sh` e os testes (`backend/tests/test_locks.py`
   garante que o lock cobre o `pyproject`).
 
+## Acesso pelo Tailscale (opcional)
+
+Alternativa ao túnel SSH: o Tailscale Serve publica o painel com HTTPS **só dentro
+do tailnet** e repassa para `127.0.0.1:8443`. A API continua sem porta exposta na
+internet e o UFW não muda.
+
+```bash
+sudo tailscale serve --bg --https=443 http://127.0.0.1:8443
+tailscale serve status        # tem de mostrar "(tailnet only)"
+```
+
+Acrescente a origem do Tailscale às permitidas e recrie o container:
+```bash
+sudo sed -i 's#^KOI_ALLOWED_ORIGINS=.*#KOI_ALLOWED_ORIGINS=http://localhost:8443,http://127.0.0.1:8443,https://MAQUINA.TAILNET.ts.net#' \
+  /opt/koi-control/src/deployment/.env
+cd /opt/koi-control/src/deployment && sudo docker compose -p koi-control up -d --no-build --force-recreate
+```
+
+Sem isso, o login responde 403 "origem não permitida" (na tela: "Não foi possível
+falar com a API") e o WebSocket é recusado.
+
+- **Nunca use `tailscale funnel`**: deixaria o painel público na internet.
+- Com mais aparelhos no tailnet, restrinja a porta 443 da VPS aos seus dispositivos
+  numa ACL do Tailscale.
+
 ## Atualizar a API (nova imagem)
 
 O agent, o segredo, o banco (volume `koi-control_koi-data`) e as sessões são
