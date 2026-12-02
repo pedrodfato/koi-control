@@ -64,7 +64,8 @@ export type History = {
 export type WsMessage =
   | { type: "snapshot"; data: Snapshot }
   | { type: "agent_status"; ok: false; error: string }
-  | { type: "docker"; data: DockerSnapshot };
+  | { type: "docker"; data: DockerSnapshot }
+  | { type: "processes"; data: ProcSnapshot };
 
 export type DockerStats = {
   cpu_percent: number;
@@ -139,4 +140,38 @@ export type DockerHistory = {
   net_tx: number[];
   blk_read: number[];
   blk_write: number[];
+};
+
+export type Proc = {
+  pid: number;
+  ppid: number | null;
+  name: string;
+  exe_name: string | null;
+  user: string | null;
+  status: string;
+  cpu_percent: number;
+  mem_rss: number;
+  mem_percent: number;
+  threads: number;
+  create_time: number;
+  cpu_time: number;
+};
+
+export type ProcSnapshot = {
+  available: boolean;
+  error: string | null;
+  ts: number | null;
+  truncated: boolean;
+  summary: { total: number; running: number; sleeping: number; zombie: number; threads: number };
+  processes: Proc[];
+};
+
+export type ProcMetric = "cpu" | "mem";
+
+export type ProcHistory = {
+  range: HistoryRange;
+  bucket: number;
+  metric: ProcMetric;
+  t: number[];
+  series: { key: string; name: string; user: string; values: (number | null)[] }[];
 };

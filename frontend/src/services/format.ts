@@ -30,3 +30,8 @@ export function duration(seconds: number): string {
 export function clock(ts: number): string {
   return new Date(ts * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
+
+export function mb(n: number): string {
+  const v = n / (1024 * 1024);
+  return `${v.toFixed(v < 10 ? 1 : 0)} MB`;
+}

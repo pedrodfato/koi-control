@@ -1,10 +1,6 @@
 import type { PageId } from "../components/Sidebar";
 
-const PLANS: Record<Exclude<PageId, "overview" | "docker">, { title: string; items: string[] }> = {
-  processes: {
-    title: "Processos",
-    items: ["Lista com PID, usuário, CPU e memória", "Maiores consumidores de memória", "Encerrar processos (com confirmação)"],
-  },
+const PLANS: Record<Exclude<PageId, "overview" | "docker" | "processes">, { title: string; items: string[] }> = {
   services: {
     title: "Serviços",
     items: ["Units do systemd e status", "Start, stop e restart", "Habilitar e desabilitar no boot", "Logs do journal"],
@@ -23,7 +19,7 @@ const PLANS: Record<Exclude<PageId, "overview" | "docker">, { title: string; ite
   },
 };
 
-export function Upcoming({ page }: { page: Exclude<PageId, "overview" | "docker"> }) {
+export function Upcoming({ page }: { page: Exclude<PageId, "overview" | "docker" | "processes"> }) {
   const plan = PLANS[page];
   return (
     <section className="glass max-w-2xl p-6 sm:p-8">

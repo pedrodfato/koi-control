@@ -5,7 +5,7 @@ export type ChartSeries = { label: string; color: string; format: (v: number) =>
 
 type Props = {
   t: number[];
-  values: number[][];
+  values: (number | null)[][];
   series: ChartSeries[];
   height?: number;
   yMax?: number;
