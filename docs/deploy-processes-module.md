@@ -1,6 +1,8 @@
 # Deploy do módulo Processes (somente leitura) — sobre a instalação existente
 
-> **Status: aguardando aprovação.** Nada deste documento foi executado na VPS.
+> **Status: executado em 2026-12-02** (P0–P5, sudoers temporário removido no fim). API na imagem
+> `b630e3f1`; versão anterior `22f706cd` em `previous-image-id`; fingerprint igual a `00b-antes-docker.txt`.
+> Ainda na VPS até você aprovar a versão: `/opt/koi-control/src.pre-processes` e `~/koi-control-src.pre-processes`.
 
 ## O que muda no servidor
 
