@@ -126,6 +126,21 @@ def test_persist_writes_groups_and_prunes_old(client, agent):
     assert run_db(scenario) == {"pedro:python": (12.0, 1), "root:dockerd": (5.0, 2), "pedro:defunct": (0.0, 1)}
 
 
+def test_persist_skips_warmup_reading(client, agent):
+    # primeira leitura do agent: CPU% ainda sem diferença, gravaria zeros falsos no histórico
+    agent.reply["warmup"] = True
+    state = process_metrics.process_state
+    asyncio.run(process_metrics.poll_once(state))
+    assert state.available and state.warmup
+
+    async def scenario():
+        await process_metrics.persist(state)
+        async with sessionmaker()() as db:
+            return (await db.execute(select(func.count()).select_from(ProcessSample))).scalar()
+
+    assert run_db(scenario) == 0
+
+
 def test_history_returns_top5_by_total_with_gaps(client):
     now = int(time.time()) // 60 * 60
 

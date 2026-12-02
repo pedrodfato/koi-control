@@ -26,6 +26,10 @@ const STATUS: Record<string, { text: string; tone: string }> = {
   zombie: { text: "zumbi", tone: "text-crit" },
 };
 
+function age(seconds: number): string {
+  return seconds < 60 ? "<1min" : duration(seconds);
+}
+
 function matches(p: Proc, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
@@ -46,7 +50,7 @@ export function Processes({ processes }: Props) {
     return list.sort(SORTS[sort].cmp);
   }, [view, query, sort]);
 
-  const now = (view?.ts ?? Date.now() / 1000);
+  const now = view?.ts ?? Date.now() / 1000;
   const s = view?.summary;
 
   return (
@@ -138,7 +142,7 @@ export function Processes({ processes }: Props) {
                   <th className="px-1 pb-2 font-normal">usuário</th>
                   <th className="px-1 pb-2 text-right font-normal">CPU</th>
                   <th className="px-1 pb-2 text-right font-normal">RAM</th>
-                  <th className="px-1 pb-2 font-normal">estado</th>
+                  <th className="pb-2 pl-4 pr-1 font-normal">estado</th>
                   <th className="px-1 pb-2 text-right font-normal">rodando há</th>
                   <th className="px-1 pb-2 text-right font-normal">threads</th>
                 </tr>
@@ -159,8 +163,8 @@ export function Processes({ processes }: Props) {
                       <td className="px-1 py-1.5 text-right">
                         {mb(p.mem_rss)} <span className="text-ink-3">{pct(p.mem_percent)}</span>
                       </td>
-                      <td className={`px-1 py-1.5 ${st.tone}`}>{st.text}</td>
-                      <td className="px-1 py-1.5 text-right text-ink-2">{p.create_time ? duration(Math.max(now - p.create_time, 0)) : "—"}</td>
+                      <td className={`py-1.5 pl-4 pr-1 ${st.tone}`}>{st.text}</td>
+                      <td className="px-1 py-1.5 text-right text-ink-2">{p.create_time ? age(now - p.create_time) : "—"}</td>
                       <td className="px-1 py-1.5 text-right text-ink-2">{p.threads}</td>
                     </tr>
                   );

@@ -75,7 +75,9 @@ class ProcessCollector:
                 rows.append(row)
             self._last_t, self._last_cpu = now, seen
         rows.sort(key=lambda r: (r["cpu_percent"], r["mem_rss"]), reverse=True)
-        return {"ts": time.time(), "truncated": len(rows) > MAX_PROCESSES, "processes": rows[:MAX_PROCESSES]}
+        # warmup: primeira leitura, CPU% ainda sem base de comparação (tudo 0)
+        return {"ts": time.time(), "truncated": len(rows) > MAX_PROCESSES, "warmup": dt <= 0,
+                "processes": rows[:MAX_PROCESSES]}
 
     @staticmethod
     def _row(info: dict, mem_total: int) -> dict | None:

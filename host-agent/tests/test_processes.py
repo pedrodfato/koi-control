@@ -47,6 +47,14 @@ def test_first_reading_is_zero_then_delta():
     assert by_pid(col.list(), 100)["cpu_percent"] == 10.0
 
 
+def test_first_reading_is_marked_as_warmup():
+    feed = Feed()
+    col = feed.collector()
+    assert col.list()["warmup"] is True
+    feed.t = 5.0
+    assert col.list()["warmup"] is False
+
+
 def test_cpu_counts_user_plus_system_and_one_core_is_100():
     feed = Feed()
     col = feed.collector()
@@ -112,7 +120,7 @@ def test_only_allowlisted_fields_even_if_psutil_returns_more():
     feed = Feed()
     feed.rows = [info(cmdline=["--token", "s3cr3t"], environ={"KEY": "s3cr3t"}, cwd="/root")]
     result = feed.collector().list()
-    assert set(result) == {"ts", "truncated", "processes"}
+    assert set(result) == {"ts", "truncated", "warmup", "processes"}
     assert set(result["processes"][0]) == set(FIELDS)
     assert "s3cr3t" not in repr(result)
 

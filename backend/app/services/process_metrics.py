@@ -38,6 +38,7 @@ class ProcessState:
     error: str | None = "aguardando a primeira coleta"
     ts: float | None = None
     truncated: bool = False
+    warmup: bool = False  # primeira leitura do agent: CPU% ainda zerado
     processes: list[dict] = field(default_factory=list)
 
     def summary(self) -> dict:
@@ -94,12 +95,14 @@ async def poll_once(state: ProcessState) -> None:
     valid = [p for p in (validate_or_none(ProcessOut, item) for item in items) if p is not None]
     if len(valid) != len(items):
         log.warning("%d processo(s) descartado(s): fora do esquema", len(items) - len(valid))
-    state.processes, state.truncated = valid, bool(raw.get("truncated"))
+    state.processes, state.truncated, state.warmup = valid, bool(raw.get("truncated")), bool(raw.get("warmup"))
     state.available, state.error, state.ts = True, None, time.time()
     hub.publish({"type": "processes", "data": state.snapshot()})
 
 
 async def persist(state: ProcessState) -> None:
+    if state.warmup:
+        return  # gravaria CPU 0 para todos a cada reinício do agent
     settings = get_settings()
     ts = int(state.ts or time.time())
     async with sessionmaker()() as db:
@@ -117,7 +120,7 @@ async def poll_forever() -> None:
         started = time.monotonic()
         try:
             await poll_once(process_state)
-            if process_state.available and started - last_persist >= PERSIST_SECONDS:
+            if process_state.available and not process_state.warmup and started - last_persist >= PERSIST_SECONDS:
                 last_persist = started
                 await persist(process_state)
         except Exception:
