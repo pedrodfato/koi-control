@@ -52,6 +52,8 @@ são recusados (`extra="forbid"`).
 - Limpeza de `name` e `exe_name`: remove caracteres de controle (C0, C1, DEL),
   incluindo sequências ANSI; máximo 64 caracteres.
 - Teto de 2000 processos (ordenados por CPU, depois RSS); acima disso `truncated: true`.
+- `warmup: true` na primeira leitura do coletor (CPU% sem base); a API não grava essas
+  amostras no histórico.
 - `NoSuchProcess`/`AccessDenied`/`ZombieProcess` durante a leitura: processo ignorado
   ou campo `null`, nunca erro da operação.
 

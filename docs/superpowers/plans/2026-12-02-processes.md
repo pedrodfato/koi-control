@@ -1412,3 +1412,9 @@ git commit -m "test(deploy): smoke de processes.list sem campos extras"
 ## Deploy (fora deste plano, só com aprovação)
 
 Muda o código do agent (pip reinstall + `systemctl restart koi-agent`) e a imagem da API (`export-image.sh` → `update-api.sh`). Nenhuma mudança de unit, usuário, grupo ou permissão. Validar com `agent-smoke.py` e `fingerprint.sh` (diff vazio contra a linha de base). O roteiro de comandos será apresentado antes de executar.
+
+## Desvios durante a execução (2026-12-02)
+
+- **Teste de socket (Task 1):** o helper `_roundtrip` de `test_server.py` lê com o limite padrão de 64 KiB do asyncio, e a lista real de processos passa disso. O teste usa um cliente próprio com `limit=MAX_RESPONSE_BYTES`, igual ao cliente da API.
+- **`warmup` (achado no teste ponta a ponta):** a primeira leitura do agent não tem base para o CPU% e a API gravava essa amostra (CPU 0 para todos) no histórico a cada reinício. O agent agora devolve `warmup: true` na primeira leitura; a API não grava amostras de aquecimento e só começa a contar a janela de 60 s a partir da primeira amostra real. Testes: `test_first_reading_is_marked_as_warmup`, `test_persist_skips_warmup_reading`.
+- **Layout:** espaço entre as colunas RAM e estado; processos com menos de 1 minuto aparecem como `<1min`.
