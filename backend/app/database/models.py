@@ -85,3 +85,18 @@ class DockerSample(Base):
     net_tx: Mapped[float] = mapped_column(Float)
     blk_read: Mapped[float] = mapped_column(Float)
     blk_write: Mapped[float] = mapped_column(Float)
+
+
+class ProcessSample(Base):
+    """Maiores consumidores por minuto, agregados por "usuário:nome" (PIDs mudam a cada reinício)."""
+
+    __tablename__ = "process_samples"
+    __table_args__ = (Index("ix_process_samples_key_ts", "key", "ts"),)
+
+    ts: Mapped[int] = mapped_column(Integer, primary_key=True)  # epoch em segundos
+    key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    user: Mapped[str] = mapped_column(String(64))
+    cpu: Mapped[float] = mapped_column(Float)  # soma dos processos do grupo; 100 = um núcleo
+    mem_rss: Mapped[float] = mapped_column(Float)
+    count: Mapped[int] = mapped_column(Integer)
