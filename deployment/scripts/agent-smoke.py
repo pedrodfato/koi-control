@@ -75,6 +75,19 @@ def main() -> int:
         if snap and snap["ok"]:
             d = snap["result"]
             print("snapshot: cpu", d["cpu"]["percent"], "mem", d["memory"]["percent"], "discos", [x["mountpoint"] for x in d["disks"]])
+        procs = call("processes.list")
+        ok &= bool(procs and procs["ok"])
+        if procs and procs["ok"]:
+            plist = procs["result"]["processes"]
+            leaked = {k for p in plist for k in p} - {
+                "pid", "ppid", "name", "exe_name", "user", "status", "cpu_percent", "mem_rss",
+                "mem_percent", "threads", "create_time", "cpu_time"}
+            print("processes:", len(plist), "zumbis", sum(p["status"] == "zombie" for p in plist),
+                  "campos extras", sorted(leaked) or "nenhum")
+            ok &= not leaked
+        bad_params = call("processes.list", {"pid": 1})
+        print("processes.list com params:", bad_params and bad_params["error"]["code"])
+        ok &= bool(bad_params and bad_params["error"]["code"] == "invalid_params")
         bad = call("shell.exec", {"cmd": "id"})
         print("op fora da allowlist:", bad and bad["error"]["code"])
         ok &= bool(bad and not bad["ok"] and bad["error"]["code"] == "unknown_op")
