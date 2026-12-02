@@ -10,12 +10,12 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.api import audit, auth, docker, system, ws
+from app.api import audit, auth, docker, processes, system, ws
 from app.core.config import get_settings
 from app.core.middleware import SecurityMiddleware
 from app.core.ratelimit import limiter
 from app.database.session import dispose_db, init_db
-from app.services import docker_metrics
+from app.services import docker_metrics, process_metrics
 from app.services.metrics import poll_forever
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -24,8 +24,12 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(messag
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
-    # pollers independentes: Docker fora do ar não afeta as métricas do host
-    pollers = [asyncio.create_task(poll_forever()), asyncio.create_task(docker_metrics.poll_forever())]
+    # pollers independentes: Docker ou processos fora do ar não afetam as métricas do host
+    pollers = [
+        asyncio.create_task(poll_forever()),
+        asyncio.create_task(docker_metrics.poll_forever()),
+        asyncio.create_task(process_metrics.poll_forever()),
+    ]
     try:
         yield
     finally:
@@ -56,6 +60,7 @@ def create_app() -> FastAPI:
     app.include_router(system.router)
     app.include_router(audit.router)
     app.include_router(docker.router)
+    app.include_router(processes.router)
     app.include_router(ws.router)
 
     @app.get("/api/health")

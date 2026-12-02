@@ -146,3 +146,61 @@ def test_history_returns_top5_by_total_with_gaps(client):
     python = h["series"][0]
     assert python["name"] == "python" and python["user"] == "pedro" and python["values"] == [None, 50.0]
 
+
+
+# ---------- rotas ----------
+
+def test_routes_require_login(client):
+    assert client.get("/api/processes").status_code == 401
+    assert client.get("/api/processes/history").status_code == 401
+
+
+def test_list_route(client, agent):
+    asyncio.run(process_metrics.poll_once(process_metrics.process_state))
+    login(client)
+    body = client.get("/api/processes").json()
+    assert body["available"] and body["summary"]["zombie"] == 1
+    assert {p["name"] for p in body["processes"]} == {"python", "dockerd", "defunct"}
+
+
+def test_list_route_503_when_agent_down(client, agent):
+    agent.reply = AgentError("unavailable", "agent fora do ar")
+    asyncio.run(process_metrics.poll_once(process_metrics.process_state))
+    login(client)
+    r = client.get("/api/processes")
+    assert r.status_code == 503 and r.json()["detail"] == "agent fora do ar"
+
+
+def test_viewer_can_read(client, agent):
+    async def seed():
+        async with sessionmaker()() as db:
+            db.add(User(username="olho", password_hash=hash_password(PASSWORD), role="viewer"))
+            await db.commit()
+    run_db(seed)
+    asyncio.run(process_metrics.poll_once(process_metrics.process_state))
+    assert client.post("/api/auth/login", json={"username": "olho", "password": PASSWORD}, headers=CSRF).status_code == 200
+    assert client.get("/api/processes").status_code == 200
+    assert client.get("/api/processes/history?range=1h&metric=mem").status_code == 200
+
+
+@pytest.mark.parametrize("query", ["range=2h", "metric=disk", "range=1h;drop", "metric=CPU"])
+def test_history_route_validates(client, query):
+    login(client)
+    assert client.get(f"/api/processes/history?{query}").status_code == 422
+
+
+def test_history_route_empty(client):
+    login(client)
+    body = client.get("/api/processes/history?range=7d&metric=cpu").json()
+    assert body == {"range": "7d", "bucket": 1800, "metric": "cpu", "t": [], "series": []}
+
+
+def test_ws_sends_process_list_without_secrets(client, agent):
+    agent.reply["processes"] = [proc(cmdline=SECRET)]
+    asyncio.run(process_metrics.poll_once(process_metrics.process_state))
+    login(client)
+    with client.websocket_connect("/api/ws/metrics", headers={"Origin": "http://testserver"}) as ws:
+        msgs = [ws.receive_json() for _ in range(3)]
+    procs = next(m for m in msgs if m["type"] == "processes")
+    assert procs["data"]["processes"][0]["name"] == "python"
+    assert SECRET not in json.dumps(msgs)
