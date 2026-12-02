@@ -13,7 +13,7 @@
 type Vec = { x: number; y: number };
 type Ripple = { x: number; y: number; born: number };
 type Palette = { base: string; patch: string; patch2: string; fin: string; eye: string };
-type Phase = "swim" | "gather" | "dance" | "release";
+type Phase = "swim" | "approach" | "gather" | "dance" | "release";
 
 const BODY_RAMP = ".:-=+*#%@";
 const COLORS = {
@@ -48,11 +48,15 @@ const SEGMENTS = 14;
 const FONT_PX = 13;
 const LINE_PX = 16;
 
-const SWIM_SECONDS = 20;
-const GATHER_SECONDS = 3.5;
+const SWIM_SECONDS = 12; // nado totalmente livre
+// aproximação com duração FIXA: esperar um alinhamento os deixaria circulando livres,
+// e a corrente do corpo puxaria as caudas para o centro
+const APPROACH_SECONDS = 6;
+const APPROACH_EXTRA_SECONDS = 6; // tolerância se ainda estiverem perto um do outro
+const JOIN_SECONDS = 4; // espiral espelhada lenta, começando na velocidade de nado
 const DANCE_SECONDS = 5;
-const RELEASE_SECONDS = 2;
-const ORBIT_SPEED = (Math.PI * 2) / DANCE_SECONDS; // uma volta completa na dança
+const RELEASE_SECONDS = 2.5;
+const DANCE_PACE = 1.7; // na dança, a cabeça anda 1,7x a velocidade de nado
 
 function clamp(v: number, lo: number, hi: number) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -129,6 +133,8 @@ export class KoiPond {
   private phaseT = 0;
   // espiral compartilhada: centro, raio e ângulo do kohaku; o koi azul fica sempre a +180°
   private spiral = { c0: { x: 0, y: 0 }, r0: 0, theta: 0, omega0: 0, dir: 1 };
+  // aproximação: lugar do kohaku no círculo (o do koi azul é o oposto)
+  private approachPhi = 0;
 
   constructor(private canvas: HTMLCanvasElement, private reducedMotion: boolean) {
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -207,19 +213,29 @@ export class KoiPond {
   private setPhase(phase: Phase) {
     this.phase = phase;
     this.phaseT = 0;
+    if (phase === "approach") {
+      // sentido do giro decidido já na aproximação: os dois chegam vindo nessa direção
+      const [a, b] = this.fish;
+      const theta = Math.atan2(a.head.y - this.center.y, a.head.x - this.center.x);
+      const fit = (d: number) =>
+        Math.cos(angleDiff(a.heading, theta + (d * Math.PI) / 2)) +
+        Math.cos(angleDiff(b.heading, theta + Math.PI + (d * Math.PI) / 2));
+      this.spiral.dir = fit(1) >= fit(-1) ? 1 : -1;
+      // dois lugares opostos escolhidos para que cada peixe ande no máximo 90° até o
+      // seu, pelo próprio lado: os caminhos ficam em metades separadas e nunca se cruzam
+      const a1 = Math.atan2(b.head.y - this.center.y, b.head.x - this.center.x) - Math.PI;
+      this.approachPhi = Math.atan2(Math.sin(theta) + Math.sin(a1), Math.cos(theta) + Math.cos(a1));
+    }
     if (phase === "gather") {
       // o centro da dança começa no ponto médio entre as cabeças: os dois já estão
       // em lados opostos dele, e a espiral espelhada mantém isso até o fim
       const [a, b] = this.fish;
       const c0 = { x: (a.head.x + b.head.x) / 2, y: (a.head.y + b.head.y) / 2 };
-      const r0 = Math.max(Math.hypot(a.head.x - c0.x, a.head.y - c0.y), this.orbitR);
+      // as cabeças começam exatamente sobre a espiral (raio = metade da distância
+      // entre elas): sem salto na entrada, nem quando estão mais perto que o anel
+      const r0 = Math.max(Math.hypot(a.head.x - c0.x, a.head.y - c0.y), this.maxW);
       const theta = Math.atan2(a.head.y - c0.y, a.head.x - c0.x);
-      // sentido do giro: o que menos obriga os DOIS a dar meia-volta
-      const fit = (d: number) =>
-        Math.cos(angleDiff(a.heading, theta + (d * Math.PI) / 2)) +
-        Math.cos(angleDiff(b.heading, theta + Math.PI + (d * Math.PI) / 2));
-      const dir = fit(1) >= fit(-1) ? 1 : -1;
-      this.spiral = { c0, r0, theta, omega0: a.speed / r0, dir };
+      this.spiral = { c0, r0, theta, omega0: a.speed / r0, dir: this.spiral.dir };
     }
     if (phase === "swim") {
       // ao soltar, cada um segue na direção em que já estava indo
@@ -234,17 +250,23 @@ export class KoiPond {
     this.t += dt;
     this.phaseT += dt;
 
-    // o encontro só começa com os corpos afastados: a transição para a espiral
-    // parte de duas formas livres e não pode começar com um encostado no outro
-    if (this.phase === "swim" && this.phaseT >= SWIM_SECONDS && this.bodyGap() > this.maxW * 5) this.setPhase("gather");
-    else if (this.phase === "gather" && this.phaseT >= GATHER_SECONDS) this.setPhase("dance");
+    if (this.phase === "swim" && this.phaseT >= SWIM_SECONDS) this.setPhase("approach");
+    else if (this.phase === "approach" && this.phaseT >= APPROACH_SECONDS) {
+      // o encontro só começa com as cabeças afastadas ao menos o tamanho do anel
+      // (começar perto obriga a espiral a abrir com os corpos ainda livres)
+      const [a, b] = this.fish;
+      const apart = Math.hypot(a.head.x - b.head.x, a.head.y - b.head.y) / 2 >= this.orbitR * 0.9;
+      if (apart || this.phaseT >= APPROACH_SECONDS + APPROACH_EXTRA_SECONDS) this.setPhase("gather");
+    }
+    else if (this.phase === "gather" && this.phaseT >= JOIN_SECONDS) this.setPhase("dance");
     else if (this.phase === "dance" && this.phaseT >= DANCE_SECONDS) this.setPhase("release");
     else if (this.phase === "release" && this.phaseT >= RELEASE_SECONDS) this.setPhase("swim");
 
-    if (this.phase === "swim") {
+    if (this.phase === "swim" || this.phase === "approach") {
       this.fish.forEach((f, i) => this.swim(f, i, dt));
       this.separate();
       for (const f of this.fish) f.follow(this.seg);
+      this.repelBodies(); // o corpo curva para não encostar no outro (vale cauda e meio)
     } else {
       this.spiralStep(dt);
     }
@@ -266,22 +288,28 @@ export class KoiPond {
     const ease = (x: number) => x * x * (3 - 2 * x);
     const R = this.orbitR;
     const wait = this.fish[0].speed / R;
+    const dance = (this.fish[0].speed * DANCE_PACE) / R;
     let c: Vec, r: number, omega: number;
     if (this.phase === "gather") {
-      const k = ease(clamp(this.phaseT / GATHER_SECONDS, 0, 1));
+      const k = ease(clamp(this.phaseT / JOIN_SECONDS, 0, 1));
       c = { x: sp.c0.x + (this.center.x - sp.c0.x) * k, y: sp.c0.y + (this.center.y - sp.c0.y) * k };
-      // nunca menor que o anel: num círculo menor, cada corpo daria mais de meia volta
-      r = Math.max(sp.r0 + (R - sp.r0) * k, R);
-      omega = sp.omega0 + (ORBIT_SPEED - sp.omega0) * k;
+      // se começaram mais perto que o anel, o raio abre até ele ANTES de o corpo se
+      // assentar na curva (num círculo menor, cada corpo daria mais de meia volta)
+      const kr = sp.r0 < R ? ease(clamp(this.phaseT / (JOIN_SECONDS * 0.4), 0, 1)) : k;
+      r = sp.r0 + (R - sp.r0) * kr;
+      // a velocidade é definida na borda (linear): vai da de nado a 1,7x sem picos,
+      // mesmo quando o raio começa pequeno
+      const pace = this.fish[0].speed * (1 + (DANCE_PACE - 1) * k);
+      omega = pace / r;
     } else if (this.phase === "dance") {
       c = this.center;
       r = R;
-      omega = ORBIT_SPEED;
+      omega = dance;
     } else {
       const k = ease(clamp(this.phaseT / RELEASE_SECONDS, 0, 1));
       c = this.center;
       r = R + this.maxW * 4 * k;
-      omega = ORBIT_SPEED + (wait - ORBIT_SPEED) * k;
+      omega = dance + (wait - dance) * k;
     }
     sp.theta += sp.dir * omega * dt;
     // O CORPO INTEIRO fica sobre a curva: cada ponto a uma distância fixa atrás da
@@ -292,22 +320,35 @@ export class KoiPond {
     //    corrente (como no nado). Um corpo que segue a própria cabeça não atravessa nada.
     //  - 1,5 s a 2,5 s: o corpo, já perto da curva, se assenta nela.
     const t = this.phaseT;
+    const chain = this.phase === "gather" && t < JOIN_SECONDS * 0.4;
     this.fish.forEach((f, i) => {
       const a = sp.theta + i * Math.PI;
-      if (this.phase === "gather" && t < 1.5) {
+      if (this.phase === "gather" && t < JOIN_SECONDS * 0.4) {
         const k = 1 - Math.exp(-dt * 5);
         f.head.x += (c.x + Math.cos(a) * r - f.head.x) * k;
         f.head.y += (c.y + Math.sin(a) * r - f.head.y) * k;
-        f.follow(this.seg);
-        return;
+        return; // o corpo segue depois da separação, abaixo
       }
-      const settle = this.phase === "gather" && t < 2.5 ? 1 - Math.exp(-dt * 6) : 1;
+      // assentamento contínuo: a "força" cresce até o fim do encontro, sem degrau
+      const ramp = clamp((t - JOIN_SECONDS * 0.4) / (JOIN_SECONDS * 0.6), 0, 1);
+      const settle = this.phase === "gather" ? 1 - Math.exp(-dt * (4 + 36 * ramp * ramp)) : 1;
       f.spine.forEach((p, n) => {
         const an = a - (sp.dir * n * this.seg) / r;
         p.x += (c.x + Math.cos(an) * r - p.x) * settle;
         p.y += (c.y + Math.sin(an) * r - p.y) * settle;
       });
     });
+    if (chain) {
+      // enquanto o corpo ainda segue a cabeça, vale a mesma separação física do nado
+      this.separate();
+      for (const f of this.fish) f.follow(this.seg);
+      this.repelBodies();
+    } else if (this.phase === "gather") {
+      // durante o assentamento os pontos migram até a curva; se um passar rente ao
+      // outro, os dois são afastados (as posições finais nunca se tocam, então isso
+      // só age na passagem)
+      this.repelBodies();
+    }
   }
 
   /** Nado livre: vagueia, volta das bordas e desvia do outro peixe. */
@@ -322,13 +363,64 @@ export class KoiPond {
     const outY = head.y < margin ? margin - head.y : head.y > this.h - margin ? head.y - (this.h - margin) : 0;
     const outside = clamp((outX + outY) / margin, 0, 1.5);
     const toCenter = Math.atan2(this.h / 2 - head.y, this.w / 2 - head.x);
-    let turn = wander * 0.6 + angleDiff(f.heading, toCenter) * outside * 1.6;
+    let turn = angleDiff(f.heading, toCenter) * outside * 1.6;
+    let pace = speed;
+    if (this.phase === "approach") {
+      // aproximação gradual: uma inclinação que cresce devagar e se mistura ao vagar
+      const w = clamp(this.phaseT / APPROACH_SECONDS, 0, 1) ** 2 * 0.85;
+      const aim = this.approachAim(f, i);
+      turn += wander * 0.6 * (1 - w) + angleDiff(f.heading, Math.atan2(aim.y - head.y, aim.x - head.x)) * 1.6 * w;
+      // quem está mais longe do seu lado apressa um pouco
+      pace *= 1 + 0.2 * w * clamp(Math.abs(this.approachErr(f, i)), 0, 1);
+    } else {
+      turn += wander * 0.6;
+    }
     turn += this.avoid(f, i);
     f.heading += turn * dt;
     // a cabeça oscila; a corrente transforma isso em nado
     const swim = f.heading + Math.sin(this.t * 5.2 + f.seed) * 0.22;
-    head.x += Math.cos(swim) * speed * dt;
-    head.y += Math.sin(swim) * speed * dt;
+    head.x += Math.cos(swim) * pace * dt;
+    head.y += Math.sin(swim) * pace * dt;
+  }
+
+  /** Quanto falta (em ângulo) para o peixe chegar ao seu lugar no círculo. */
+  private approachErr(f: Fish, i: number): number {
+    const ang = Math.atan2(f.head.y - this.center.y, f.head.x - this.center.x);
+    return angleDiff(ang, this.approachPhi + i * Math.PI);
+  }
+
+  /**
+   * Para onde cada peixe se inclina na aproximação: um ponto do círculo entre onde
+   * ele está e o seu lugar, um pouco à frente no sentido do giro (chega já circulando).
+   */
+  private approachAim(f: Fish, i: number): Vec {
+    const c = this.center;
+    const ang = Math.atan2(f.head.y - c.y, f.head.x - c.x);
+    // mira um ponto um pouco FORA do anel, no próprio lado: chega sem ficar circulando
+    // (circular livre num raio menor que o peixe puxaria a cauda para o centro)
+    const a = ang + clamp(this.approachErr(f, i), -0.6, 0.6) + this.spiral.dir * 0.25;
+    const r = this.orbitR * 1.35;
+    return { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r };
+  }
+
+  /** Afasta, ponto a ponto, partes dos dois corpos que estejam perto demais. */
+  private repelBodies() {
+    const [a, b] = this.fish;
+    const minGap = this.maxW * 1.3;
+    for (const p of a.spine) {
+      for (const q of b.spine) {
+        const dx = p.x - q.x;
+        const dy = p.y - q.y;
+        const d = Math.hypot(dx, dy);
+        if (d < minGap && d > 0.001) {
+          const push = ((minGap - d) / d) * 0.25;
+          p.x += dx * push;
+          p.y += dy * push;
+          q.x -= dx * push;
+          q.y -= dy * push;
+        }
+      }
+    }
   }
 
   /**
@@ -352,14 +444,6 @@ export class KoiPond {
         f.head.y += ((f.head.y - py) / best) * push;
       }
     });
-  }
-
-  /** Menor distância entre as espinhas dos dois peixes. */
-  private bodyGap(): number {
-    const [a, b] = this.fish;
-    let d = Infinity;
-    for (const p of a.spine) for (const q of b.spine) d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y));
-    return d;
   }
 
   /**
