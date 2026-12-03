@@ -81,6 +81,20 @@ def main() -> int:
             ok &= not leaked
         elif ssh:
             print("journal.ssh_events:", ssh["error"])
+        ufw = call("journal.ufw_blocks", {"since_seconds": 3600, "limit": 5000})
+        ok &= bool(ufw and ufw["ok"])
+        if ufw and ufw["ok"]:
+            r = ufw["result"]
+            leaked = {k for e in r["events"] for k in e} - {"ts", "src", "dst", "proto", "dport", "iface"}
+            ports: dict = {}
+            for e in r["events"]:
+                ports[e["dport"]] = ports.get(e["dport"], 0) + 1
+            top = sorted(ports.items(), key=lambda x: -x[1])[:5]
+            print("ufw 1h:", len(r["events"]), "bloqueios | portas mais batidas:", top, "| não reconhecidas:", r["unparsed"],
+                  "| campos extras:", sorted(leaked) or "nenhum")
+            ok &= not leaked
+        elif ufw:
+            print("journal.ufw_blocks:", ufw["error"])
         for op, params in (("journal.raw", {"unit": unit}), ("shell.exec", {"cmd": "id"})):
             bad = call(op, params)
             print(f"{op}:", bad and bad["error"]["code"])

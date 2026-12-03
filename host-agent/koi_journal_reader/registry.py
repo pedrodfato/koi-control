@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from koi_agent.operations.registry import ContractRegistry, Handler, OpError
 from koi_journal_reader.journal import MAX_CONCURRENT, build_argv, parse, run_journalctl
 from koi_journal_reader.ssh import build_ssh_argv, parse_ssh
+from koi_journal_reader.ufw import build_ufw_argv, parse_ufw
 
 
 class JournalRegistry(ContractRegistry):
@@ -24,7 +25,8 @@ class JournalRegistry(ContractRegistry):
         self._busy_wait = busy_wait
         # journalctl pesa em disco: no máximo duas leituras ao mesmo tempo
         self._slots = threading.BoundedSemaphore(MAX_CONCURRENT)
-        handlers: dict[str, Handler] = {"journal.unit_logs": self.unit_logs, "journal.ssh_events": self.ssh_events}
+        handlers: dict[str, Handler] = {"journal.unit_logs": self.unit_logs, "journal.ssh_events": self.ssh_events,
+                                     "journal.ufw_blocks": self.ufw_blocks}
         wrong = [n for n in handlers if OPS[n].service != "journal"]
         if wrong:
             raise RuntimeError(f"o leitor do journal só executa operações journal: {wrong}")
@@ -49,6 +51,13 @@ class JournalRegistry(ContractRegistry):
         out = self._read(build_ssh_argv(int(self._clock()) - p.since_seconds, p.limit))
         events, unparsed = parse_ssh(out)
         # o journalctl devolve as últimas `limit` linhas: se encheu, as mais antigas da janela ficaram de fora
+        lines = sum(1 for raw in out.splitlines() if raw.strip())
+        return {"since_seconds": p.since_seconds, "truncated": lines >= p.limit, "unparsed": unparsed,
+                "events": events}
+
+    def ufw_blocks(self, p: BaseModel) -> dict:
+        out = self._read(build_ufw_argv(int(self._clock()) - p.since_seconds, p.limit))
+        events, unparsed = parse_ufw(out)
         lines = sum(1 for raw in out.splitlines() if raw.strip())
         return {"since_seconds": p.since_seconds, "truncated": lines >= p.limit, "unparsed": unparsed,
                 "events": events}

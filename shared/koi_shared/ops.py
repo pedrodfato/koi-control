@@ -72,6 +72,13 @@ class SshEventsParams(BaseModel):
     limit: SshLimit = 5000
 
 
+class UfwBlocksParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    since_seconds: SshSinceSeconds = 3600
+    limit: SshLimit = 5000
+
+
 @dataclass(frozen=True)
 class OpSpec:
     name: str
@@ -101,6 +108,8 @@ _SPECS = [
     OpSpec("journal.unit_logs", UnitLogsParams, False, "admin", "journal", "Logs recentes de um serviço, sem follow"),
     # só eventos estruturados (tipo, usuário, IP, porta, método), nunca a linha bruta
     OpSpec("journal.ssh_events", SshEventsParams, False, "admin", "journal", "Logins e falhas de SSH estruturados"),
+    # bloqueios do UFW no log do kernel: só origem, destino, protocolo e portas
+    OpSpec("journal.ufw_blocks", UfwBlocksParams, False, "admin", "journal", "Bloqueios do firewall (UFW) estruturados"),
 ]
 
 OPS: dict[str, OpSpec] = {spec.name: spec for spec in _SPECS}
