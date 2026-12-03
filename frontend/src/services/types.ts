@@ -297,3 +297,13 @@ export type ActivityItem = {
 };
 
 export type ActivityPage = { items: ActivityItem[]; next_before: number | null };
+
+export type SshOverview = {
+  hours: number;
+  status: { available: boolean; error: string | null; last_poll: number | null; unparsed: number; truncated: boolean };
+  summary: { accepted: number; failures: number; ips_with_failures: number; invalid_users: number };
+  top_ips: { ip: string; failures: number; invalid: number; accepted: number; users: number; last_ts: number }[];
+  top_users: { user: string; count: number; valid: boolean }[];
+  accepted: { ts: number; user: string | null; ip: string; method: string | null }[];
+  hourly: { t: number; failures: number; accepted: number }[];
+};

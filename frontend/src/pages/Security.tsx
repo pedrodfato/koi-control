@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Panel } from "../components/Panel";
+import { TimeChart, type ChartSeries } from "../components/TimeChart";
 import { api, ApiError } from "../services/api";
-import type { AuthOverview, SecurityEvent, SecurityEventDetail, SecurityState } from "../services/types";
+import type { AuthOverview, SecurityEvent, SecurityEventDetail, SecurityState, SshOverview } from "../services/types";
 
-type Tab = "events" | "auth";
+type Tab = "events" | "ssh" | "auth";
 type EventView = "open" | "closed" | "all";
 
 const STATE: Record<SecurityState, { text: string; tone: string }> = {
@@ -51,7 +52,7 @@ export function Security({ isAdmin }: { isAdmin: boolean }) {
         <div>
           <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Segurança</h1>
           <p className="mt-1 font-mono text-xs text-ink-3">
-            detecção por regras · não é um SIEM · SSH e firewall chegam na próxima fase
+            detecção por regras · não é um SIEM · firewall chega na próxima etapa
           </p>
         </div>
         {isAdmin && (
@@ -59,6 +60,7 @@ export function Security({ isAdmin }: { isAdmin: boolean }) {
             {(
               [
                 ["events", "Eventos"],
+                ["ssh", "SSH"],
                 ["auth", "Autenticação"],
               ] as [Tab, string][]
             ).map(([id, label]) => (
@@ -80,6 +82,8 @@ export function Security({ isAdmin }: { isAdmin: boolean }) {
         <p className="glass p-4 text-sm text-ink-3">Os dados de segurança são visíveis só para administradores.</p>
       ) : tab === "events" ? (
         <Events />
+      ) : tab === "ssh" ? (
+        <Ssh />
       ) : (
         <Auth />
       )}
@@ -366,6 +370,166 @@ function Auth() {
           </ol>
         ) : (
           <p className="text-sm text-ink-3">{data ? "Nada no período." : "Carregando…"}</p>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+const SSH_SERIES: ChartSeries[] = [
+  { label: "falhas", color: "#e0533d", format: (v) => `${Math.round(v)}` },
+  { label: "logins aceitos", color: "#86a97f", format: (v) => `${Math.round(v)}` },
+];
+
+function Ssh() {
+  const [hours, setHours] = useState(24);
+  const [data, setData] = useState<SshOverview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api
+        .get<SshOverview>(`/api/security/ssh?hours=${hours}`)
+        .then((d) => {
+          if (!alive) return;
+          setData(d);
+          setError(null);
+        })
+        .catch((e) => alive && setError(errorText(e)));
+    load();
+    const id = window.setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [hours]);
+
+  const chart = useMemo(() => {
+    const h = data?.hourly ?? [];
+    return { t: h.map((x) => x.t), values: [h.map((x) => x.failures), h.map((x) => x.accepted)] };
+  }, [data]);
+
+  const st = data?.status;
+  const s = data?.summary;
+
+  return (
+    <div className="space-y-4">
+      {error && <p className="glass p-3 text-sm text-crit">{error}</p>}
+      {st && (!st.available || st.unparsed > 0 || st.truncated) && (
+        <p role="status" className="glass p-3 font-mono text-xs text-warn">
+          {!st.available && `Coleta de SSH indisponível (${st.error}). Verifique koi-journal-reader. `}
+          {st.unparsed > 0 && `${st.unparsed} linha(s) do sshd não reconhecida(s) na última coleta. `}
+          {st.truncated && "A última coleta atingiu o teto de 5000 linhas (pico de tentativas): parte ficou de fora."}
+        </p>
+      )}
+
+      <Panel
+        title="SSH"
+        aside={
+          <div className="flex gap-1 font-mono text-xs">
+            {[1, 24, 168].map((h) => (
+              <button
+                key={h}
+                type="button"
+                aria-pressed={h === hours}
+                onClick={() => setHours(h)}
+                className={`rounded-md px-2 py-1 ${h === hours ? "bg-koi/20 text-ink" : "text-ink-3 hover:text-ink"}`}
+              >
+                {h === 168 ? "7d" : `${h}h`}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        <dl className="tnum mb-4 grid grid-cols-2 gap-x-6 gap-y-2 font-mono text-xs sm:grid-cols-4">
+          <div>
+            <dt className="text-ink-3">logins aceitos</dt>
+            <dd className="text-lg text-ok">{s ? s.accepted : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-ink-3">falhas</dt>
+            <dd className={`text-lg ${s?.failures ? "text-crit" : ""}`}>{s ? s.failures : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-ink-3">IPs tentando</dt>
+            <dd className="text-lg">{s ? s.ips_with_failures : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-ink-3">tentativas com usuário inexistente</dt>
+            <dd className="text-lg">{s ? s.invalid_users : "—"}</dd>
+          </div>
+        </dl>
+        {chart.t.length >= 2 ? (
+          <TimeChart t={chart.t} values={chart.values} series={SSH_SERIES} height={160} yFormat={(v) => `${Math.round(v)}`} ariaLabel="Falhas e logins de SSH por hora" />
+        ) : (
+          <p className="text-sm text-ink-3">{data ? "Poucos dados para o gráfico por hora ainda." : "Carregando…"}</p>
+        )}
+      </Panel>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Panel title="IPs que mais tentam">
+          {data && data.top_ips.length ? (
+            <table className="tnum w-full text-left font-mono text-xs">
+              <thead className="text-ink-3">
+                <tr>
+                  <th className="pb-2 font-normal">IP</th>
+                  <th className="pb-2 text-right font-normal">falhas</th>
+                  <th className="pb-2 text-right font-normal">inexistentes</th>
+                  <th className="pb-2 text-right font-normal">aceitos</th>
+                  <th className="pb-2 text-right font-normal">usuários</th>
+                  <th className="pb-2 text-right font-normal">última</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.top_ips.map((r) => (
+                  <tr key={r.ip} className="border-t border-rim">
+                    <td className="py-1.5 text-ink">{r.ip}</td>
+                    <td className={`py-1.5 text-right ${r.failures ? "text-crit" : "text-ink-3"}`}>{r.failures}</td>
+                    <td className="py-1.5 text-right text-ink-2">{r.invalid}</td>
+                    <td className={`py-1.5 text-right ${r.accepted ? "text-ok" : "text-ink-3"}`}>{r.accepted}</td>
+                    <td className="py-1.5 text-right text-ink-2">{r.users}</td>
+                    <td className="py-1.5 text-right text-ink-3">{when(r.last_ts)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="text-sm text-ink-3">{data ? "Nenhuma tentativa no período." : "Carregando…"}</p>
+          )}
+        </Panel>
+
+        <Panel title="Usuários mais tentados">
+          {data && data.top_users.length ? (
+            <ul className="space-y-1 font-mono text-xs">
+              {data.top_users.map((u) => (
+                <li key={u.user} className="flex items-baseline gap-3">
+                  <span className="w-12 text-right text-ink-2">{u.count}</span>
+                  <span className="text-ink">{u.user}</span>
+                  <span className={u.valid ? "text-warn" : "text-ink-3"}>{u.valid ? "existe neste host" : "inexistente"}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-ink-3">{data ? "Nenhuma tentativa no período." : "Carregando…"}</p>
+          )}
+        </Panel>
+      </div>
+
+      <Panel title="Logins aceitos">
+        {data && data.accepted.length ? (
+          <ol className="space-y-1 font-mono text-xs">
+            {data.accepted.map((a, i) => (
+              <li key={i} className="flex flex-wrap gap-x-3">
+                <span className="text-ink-3">{when(a.ts)}</span>
+                <span className="text-ok">{a.user ?? "?"}</span>
+                <span>{a.ip}</span>
+                <span className={a.method === "password" ? "text-warn" : "text-ink-2"}>{a.method ?? "—"}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-sm text-ink-3">{data ? "Nenhum login aceito no período." : "Carregando…"}</p>
         )}
       </Panel>
     </div>
