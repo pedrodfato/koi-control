@@ -1,6 +1,6 @@
 # Deploy do leitor do journal (Fase 3) — sobre a instalação existente
 
-> **Status: aguardando aprovação.** Nada deste documento foi executado na VPS.
+> **Status: aprovado em 2026-12-02, em execução.**
 
 ## O que muda no servidor
 
