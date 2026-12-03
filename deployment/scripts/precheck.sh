@@ -23,6 +23,8 @@ getent group koi >/dev/null && fail "grupo 'koi' já existe: $(getent group koi)
 getent passwd koi-agent >/dev/null && fail "usuário 'koi-agent' já existe" || ok "usuário 'koi-agent' livre"
 getent group koi-reader >/dev/null && fail "grupo 'koi-reader' já existe" || ok "grupo 'koi-reader' livre"
 getent passwd koi-dockerro >/dev/null && fail "usuário 'koi-dockerro' já existe" || ok "usuário 'koi-dockerro' livre"
+getent group koi-jreader >/dev/null && fail "grupo 'koi-jreader' já existe" || ok "grupo 'koi-jreader' livre"
+getent passwd koi-journalro >/dev/null && fail "usuário 'koi-journalro' já existe" || ok "usuário 'koi-journalro' livre"
 if getent passwd 10001 >/dev/null; then
   warn "uid 10001 existe no host ($(getent passwd 10001 | cut -d: -f1)). O socket ainda exige o grupo koi, mas revise."
 else
@@ -30,7 +32,8 @@ else
 fi
 
 section "Caminhos"
-for p in /opt/koi-control /run/koi /run/koi-docker /etc/systemd/system/koi-agent.service /etc/systemd/system/koi-docker-reader.service; do
+for p in /opt/koi-control /run/koi /run/koi-docker /run/koi-journal /etc/systemd/system/koi-agent.service \
+         /etc/systemd/system/koi-docker-reader.service /etc/systemd/system/koi-journal-reader.service; do
   [[ -e $p ]] && fail "$p já existe" || ok "$p livre"
 done
 

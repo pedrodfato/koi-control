@@ -3,6 +3,8 @@
     sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py                    # agent: sistema
     sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --docker           # agent -> reader -> Docker
     sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --reader           # reader direto (sem agent)
+    sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --journal          # agent -> leitor do journal
+    sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --journal-reader   # leitor do journal direto
     python3 agent-smoke.py --expect-denied [caminho]                               # usuário comum: barrado
 """
 
@@ -12,6 +14,8 @@ import sys
 
 AGENT_SOCK = "/run/koi/agent.sock"
 READER_SOCK = "/run/koi-docker/reader.sock"
+JOURNAL_SOCK = "/run/koi-journal/reader.sock"
+JOURNAL_FIELDS = {"ts", "priority", "pid", "ident", "text"}
 
 
 def main() -> int:
@@ -19,7 +23,11 @@ def main() -> int:
     expect_denied = "--expect-denied" in args
     reader_mode = "--reader" in args
     docker_mode = "--docker" in args or reader_mode
-    path = next((a for a in args if a.startswith("/")), READER_SOCK if reader_mode else AGENT_SOCK)
+    journal_reader_mode = "--journal-reader" in args
+    journal_mode = "--journal" in args or journal_reader_mode
+    unit = next((a.split("=", 1)[1] for a in args if a.startswith("--unit=")), "koi-agent.service")
+    default = READER_SOCK if reader_mode else JOURNAL_SOCK if journal_reader_mode else AGENT_SOCK
+    path = next((a for a in args if a.startswith("/")), default)
 
     s = socket.socket(socket.AF_UNIX)
     try:
@@ -38,7 +46,10 @@ def main() -> int:
             return None  # o servidor fecha a conexão de quem não está autorizado
         return json.loads(line) if line else None
 
-    first = call("docker.info" if docker_mode else "system.info")
+    if journal_mode:
+        first = call("journal.unit_logs", {"unit": unit, "lines": 5})
+    else:
+        first = call("docker.info" if docker_mode else "system.info")
     if first is None:
         print("conexão encerrada pelo servidor (SO_PEERCRED recusou)" if expect_denied else "FALHA: o servidor fechou a conexão")
         return 0 if expect_denied else 1
@@ -47,7 +58,28 @@ def main() -> int:
         return 1
 
     ok = True
-    if docker_mode:
+    if journal_mode:
+        print(f"journal.unit_logs {unit}:", first["ok"], first.get("error") or "")
+        ok &= first["ok"]
+        if first["ok"]:
+            entries = first["result"]["entries"]
+            leaked = {k for e in entries for k in e} - JOURNAL_FIELDS
+            print("linhas:", len(entries), "| última:", entries[-1]["text"][:80] if entries else "-",
+                  "| campos extras:", sorted(leaked) or "nenhum")
+            # sem o grupo systemd-journal o journalctl não falha: só volta vazio
+            ok &= bool(entries) and not leaked
+        for op, params in (("journal.raw", {"unit": unit}), ("shell.exec", {"cmd": "id"})):
+            bad = call(op, params)
+            print(f"{op}:", bad and bad["error"]["code"])
+            ok &= bool(bad and not bad["ok"] and bad["error"]["code"] == "unknown_op")
+        bad = call("journal.unit_logs", {"unit": "--since=1970.service"})
+        print("journal.unit_logs com unit hostil:", bad and bad["error"]["code"])
+        ok &= bool(bad and bad["error"]["code"] == "invalid_params")
+        if journal_reader_mode:
+            other = call("system.snapshot")  # o leitor não executa operações de sistema
+            print("system.snapshot no leitor:", other and other["error"]["code"])
+            ok &= bool(other and other["error"]["code"] == "unknown_op")
+    elif docker_mode:
         print("docker.info:", first["ok"], (first.get("result") or {}).get("version"), first.get("error") or "")
         ok &= first["ok"]
         listing = call("docker.containers.list")

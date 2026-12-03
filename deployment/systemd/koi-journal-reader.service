@@ -1,0 +1,65 @@
+[Unit]
+Description=koi-control journal reader (journal somente leitura, operações tipadas)
+After=systemd-journald.service
+
+[Service]
+Type=simple
+# Único processo do koi-control que lê o journal. O grupo systemd-journal dá leitura do
+# journal INTEIRO (auth, kernel, todos os serviços), por isso ele existe SÓ nesta unit,
+# nunca no /etc/group, e o processo só atende o koi-agent com operações tipadas.
+User=koi-journalro
+Group=koi-jreader
+SupplementaryGroups=systemd-journal
+ExecStart=/opt/koi-control/agent/.venv/bin/koi-journal-reader
+Environment=KOI_JOURNAL_READER_SOCKET=/run/koi-journal/reader.sock
+Environment=KOI_JOURNAL_READER_SOCKET_GROUP=koi-jreader
+Environment=KOI_JOURNAL_READER_ALLOWED_USERS=koi-agent
+Restart=on-failure
+RestartSec=2
+
+# /run/koi-journal: koi-journalro:koi-jreader 0750 (o agent entra pelo grupo koi-jreader)
+RuntimeDirectory=koi-journal
+RuntimeDirectoryMode=0750
+
+# --- privilégios: nenhum ---
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+# --- sistema de arquivos: /var/log/journal só leitura ---
+ProtectSystem=strict
+ReadWritePaths=/run/koi-journal
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+
+# --- kernel ---
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RemoveIPC=yes
+
+# --- rede e syscalls ---
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete @raw-io @reboot @swap @module @clock
+SystemCallErrorNumber=EPERM
+
+# --- recursos ---
+MemoryMax=128M
+CPUQuota=20%
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target

@@ -99,6 +99,10 @@ done
 echo "## Grupo docker (o koi-control não pode alterar)"
 echo "membros: $(getent group docker | cut -d: -f4)"
 
+echo "## Grupos de leitura do journal (o koi-control não pode alterar)"
+echo "systemd-journal membros: $(getent group systemd-journal | cut -d: -f4)"
+echo "adm membros: $(getent group adm | cut -d: -f4)"
+
 echo "## Daemon Docker"
 file_hash /etc/docker/daemon.json
 for f in /etc/systemd/system/docker.service.d/*; do [[ -e $f ]] && file_hash "$f"; done

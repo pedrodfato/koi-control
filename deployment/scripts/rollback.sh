@@ -23,6 +23,9 @@ AGENT_GECOS="koi-control agent"
 READER_UNIT=/etc/systemd/system/koi-docker-reader.service
 READER_MARKER="Description=koi-control docker reader"
 READER_GECOS="koi-control docker reader"
+JREADER_UNIT=/etc/systemd/system/koi-journal-reader.service
+JREADER_MARKER="Description=koi-control journal reader"
+JREADER_GECOS="koi-control journal reader"
 
 APPLY=0
 [[ ${1:-} == "--apply" ]] && APPLY=1
@@ -53,7 +56,17 @@ if command -v docker >/dev/null; then
 fi
 
 section "systemd"
-# o reader sai antes do agent (o agent depende do socket dele, nunca o contrário)
+# os leitores saem antes do agent (o agent depende do socket deles, nunca o contrário)
+if [[ -f $JREADER_UNIT ]] && grep -qF "$JREADER_MARKER" "$JREADER_UNIT"; then
+  run systemctl disable --now koi-journal-reader.service
+  run rm -f "$JREADER_UNIT"
+  run systemctl daemon-reload
+  run systemctl reset-failed koi-journal-reader.service || true
+elif [[ -e $JREADER_UNIT ]]; then
+  keep "$JREADER_UNIT (não tem a assinatura do koi-control)"
+else
+  keep "nenhuma unit koi-journal-reader"
+fi
 if [[ -f $READER_UNIT ]] && grep -qF "$READER_MARKER" "$READER_UNIT"; then
   run systemctl disable --now koi-docker-reader.service
   run rm -f "$READER_UNIT"
@@ -86,6 +99,11 @@ if [[ -d /run/koi-docker ]] && [[ $(stat -c %U /run/koi-docker) == koi-dockerro 
 else
   keep "/run/koi-docker (ausente ou não pertence a koi-dockerro)"
 fi
+if [[ -d /run/koi-journal ]] && [[ $(stat -c %U /run/koi-journal) == koi-journalro ]]; then
+  run rm -rf /run/koi-journal
+else
+  keep "/run/koi-journal (ausente ou não pertence a koi-journalro)"
+fi
 if [[ -f $STATE ]]; then
   run rm -rf /opt/koi-control
 else
@@ -106,6 +124,23 @@ fi
 keep "~/koi-control-audit (impressões digitais: servem para conferir o rollback)"
 
 section "Usuário e grupo"
+if [[ ${ST[CREATED_JREADER_USER]:-0} == 1 ]] && getent passwd koi-journalro >/dev/null \
+  && [[ $(getent passwd koi-journalro | cut -d: -f5) == "$JREADER_GECOS" ]]; then
+  run userdel koi-journalro
+else
+  keep "usuário koi-journalro (não criado por esta instalação ou não confere)"
+fi
+if [[ ${ST[CREATED_JREADER_GROUP]:-0} == 1 ]] && [[ $(getent group koi-jreader | cut -d: -f3) == "${ST[JREADER_GID]:-x}" ]]; then
+  jmembers=$(getent group koi-jreader | cut -d: -f4)
+  jprimary=$(awk -F: -v g="${ST[JREADER_GID]}" '$4==g && $1!="koi-journalro"{print $1}' /etc/passwd)
+  if [[ -z $jmembers && -z $jprimary ]]; then
+    run groupdel koi-jreader
+  else
+    keep "grupo koi-jreader (tem membros fora do koi-control: ${jmembers}${jprimary:+ $jprimary})"
+  fi
+else
+  keep "grupo koi-jreader (não criado por esta instalação ou gid não confere)"
+fi
 if [[ ${ST[CREATED_READER_USER]:-0} == 1 ]] && getent passwd koi-dockerro >/dev/null \
   && [[ $(getent passwd koi-dockerro | cut -d: -f5) == "$READER_GECOS" ]]; then
   run userdel koi-dockerro
