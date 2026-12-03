@@ -229,3 +229,21 @@ def test_auth_failures_rule():
                   "reasons": {"bad_credentials": 6}, "distinct_usernames": 3}
     assert RULES["auth_failures"].security == {"source": "koi-control", "type": "auth_failures"}
     assert obs("auth_failures", ctx(auth=None)) is None
+
+
+# ---------- SSH ----------
+
+def test_ssh_rules():
+    data = {"by_ip": {"45.12.0.9": {"failures": 12, "invalid_users": 6, "sample": ["admin", "oracle"]},
+                      "1.1.1.1": {"failures": 1, "invalid_users": 0}},
+            "new_logins": {"179.90.217.136": {"user": "pedro", "method": "publickey", "ts": 1.0}}}
+    bf = obs("ssh_bruteforce", ctx())
+    assert bf is None
+    bf = obs("ssh_bruteforce", Context(now=0, system=None, agent_ok=True, docker=None, services=None, ssh=data))
+    assert bf["45.12.0.9"].fire and not bf["1.1.1.1"].fire and RULES["ssh_bruteforce"].severity == "high"
+    inv = obs("ssh_invalid_users", Context(now=0, system=None, agent_ok=True, docker=None, services=None, ssh=data))
+    assert inv["45.12.0.9"].fire and inv["1.1.1.1"].clear and inv["45.12.0.9"].evidence["sample"] == ["admin", "oracle"]
+    new = obs("ssh_new_ip_login", Context(now=0, system=None, agent_ok=True, docker=None, services=None, ssh=data))
+    assert new["179.90.217.136"].fire and not new["179.90.217.136"].clear
+    for rid in ("ssh_bruteforce", "ssh_invalid_users", "ssh_new_ip_login"):
+        assert RULES[rid].category == "security" and RULES[rid].security["source"] == "ssh"

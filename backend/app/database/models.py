@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -202,3 +202,23 @@ class SecurityEventTransition(Base):
     from_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
     to_state: Mapped[str] = mapped_column(String(16))
     note: Mapped[str | None] = mapped_column(String(256), nullable=True)
+
+
+class SshEvent(Base):
+    """Evento de SSH já estruturado pelo leitor do journal (nunca a linha bruta)."""
+
+    __tablename__ = "ssh_events"
+    __table_args__ = (
+        # a coleta relê uma folga de tempo; o mesmo evento não entra duas vezes
+        UniqueConstraint("ts", "kind", "ip", "port", name="uq_ssh_events"),
+        Index("ix_ssh_events_ip_ts", "ip", "ts"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[float] = mapped_column(Float, index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # accepted | failed | invalid_user | max_auth | preauth_close
+    user: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    user_valid: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ip: Mapped[str] = mapped_column(String(45))
+    port: Mapped[int] = mapped_column(Integer)
+    method: Mapped[str | None] = mapped_column(String(32), nullable=True)

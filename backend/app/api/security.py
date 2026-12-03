@@ -9,14 +9,14 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import Integer, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import Principal, client_ip, require_role
-from app.database.models import Alert, AuditLog, SecurityEvent, SecurityEventTransition, User
+from app.database.models import Alert, AuditLog, SecurityEvent, SecurityEventTransition, SshEvent, User
 from app.database.session import get_db
 from app.schemas.security import SecurityEventDetailOut, SecurityEventOut, SecurityStateIn, SecurityTransitionOut
-from app.services import audit
+from app.services import audit, ssh_metrics
 from app.services.alert_engine import SECURITY_OPEN
 
 router = APIRouter(prefix="/api/security", tags=["security"])
@@ -124,3 +124,47 @@ async def auth_overview(
                            "success": row.success, "ip": ip, "reason": _reason(row)})
     ordered = sorted(by_ip.values(), key=lambda e: (-e["failures"], -e["last_ts"]))
     return {"hours": hours, "by_ip": ordered, "recent": recent}
+
+
+@router.get("/ssh")
+async def ssh_overview(
+    hours: int = Query(24, ge=1, le=168),
+    _: Principal = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    since = time.time() - hours * 3600
+    failure = SshEvent.kind.in_(ssh_metrics.FAILURE_KINDS)
+    window = SshEvent.ts >= since
+    is_fail = case((failure, 1), else_=0)
+    is_invalid = case((failure & (SshEvent.user_valid.is_(False)), 1), else_=0)
+    is_ok = case((SshEvent.kind == "accepted", 1), else_=0)
+
+    totals = (await db.execute(select(func.sum(is_ok), func.sum(is_fail), func.sum(is_invalid),
+                                      func.count(func.distinct(case((failure, SshEvent.ip)))))
+                               .where(window))).one()
+    ips = (await db.execute(
+        select(SshEvent.ip, func.sum(is_fail).label("f"), func.sum(is_invalid), func.sum(is_ok),
+               func.count(func.distinct(SshEvent.user)), func.max(SshEvent.ts))
+        .where(window, SshEvent.kind != "preauth_close").group_by(SshEvent.ip)
+        .order_by(func.sum(is_fail).desc(), func.max(SshEvent.ts).desc()).limit(20))).all()
+    users = (await db.execute(
+        select(SshEvent.user, func.count(), func.max(case((SshEvent.user_valid.is_(True), 1), else_=0)))
+        .where(window, failure, SshEvent.user.is_not(None)).group_by(SshEvent.user)
+        .order_by(func.count().desc()).limit(15))).all()
+    accepted = (await db.execute(
+        select(SshEvent.ts, SshEvent.user, SshEvent.ip, SshEvent.method)
+        .where(window, SshEvent.kind == "accepted").order_by(SshEvent.ts.desc()).limit(50))).all()
+    bucket = (func.cast(SshEvent.ts / 3600, Integer) * 3600).label("t")
+    hourly = (await db.execute(select(bucket, func.sum(is_fail), func.sum(is_ok)).where(window)
+                               .group_by("t").order_by("t"))).all()
+    return {
+        "hours": hours,
+        "status": ssh_metrics.ssh_state.status(),
+        "summary": {"accepted": int(totals[0] or 0), "failures": int(totals[1] or 0),
+                    "ips_with_failures": int(totals[3] or 0), "invalid_users": int(totals[2] or 0)},
+        "top_ips": [{"ip": ip, "failures": int(f or 0), "invalid": int(i or 0), "accepted": int(a or 0),
+                     "users": int(u or 0), "last_ts": last} for ip, f, i, a, u, last in ips],
+        "top_users": [{"user": u, "count": int(n), "valid": bool(v)} for u, n, v in users],
+        "accepted": [{"ts": ts, "user": u, "ip": ip, "method": m} for ts, u, ip, m in accepted],
+        "hourly": [{"t": int(t), "failures": int(f or 0), "accepted": int(a or 0)} for t, f, a in hourly],
+    }

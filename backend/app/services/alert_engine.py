@@ -17,7 +17,15 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, func, select
 
 from app.core.config import get_settings
-from app.database.models import Alert, AlertRuleSetting, AlertTransition, AuditLog, SecurityEvent, SecurityEventTransition
+from app.database.models import (
+    Alert,
+    AlertRuleSetting,
+    AlertTransition,
+    AuditLog,
+    SecurityEvent,
+    SecurityEventTransition,
+    SshEvent,
+)
 from app.database.session import sessionmaker
 from app.services.alert_rules import Context, Observation, Rule, Tracker, build_rules
 
@@ -33,6 +41,8 @@ SYSTEM_ACTOR = "sistema"
 ACTIVE = ("open", "acknowledged")
 SECURITY_OPEN = ("new", "investigating")
 AUTH_FAILURE_ACTIONS = ("auth.login", "auth.refresh_reuse")
+SSH_FAILURE_KINDS = ("failed", "invalid_user", "max_auth")
+NEW_IP_LOOKBACK = 30 * 86400
 
 
 def _evidence(data: dict) -> str:
@@ -109,6 +119,41 @@ class AlertEngine:
     def forget(self, key: str) -> None:
         """Resolução manual: a regra precisa disparar de novo para reabrir."""
         self.trackers.pop(key, None)
+
+    async def load_ssh(self, now: float) -> dict | None:
+        """Agregados de SSH por IP nas janelas das regras ssh_* (lidos de ssh_events)."""
+        rules = {rid: self.rules.get(rid) for rid in ("ssh_bruteforce", "ssh_invalid_users", "ssh_new_ip_login")}
+        if not any(r and r.enabled for r in rules.values()):
+            return None
+        bf_window = rules["ssh_bruteforce"].params["window"] if rules["ssh_bruteforce"] else 300
+        inv_window = rules["ssh_invalid_users"].params["window"] if rules["ssh_invalid_users"] else 600
+        new_window = rules["ssh_new_ip_login"].params["window"] if rules["ssh_new_ip_login"] else 900
+        async with sessionmaker()() as db:
+            recent = (await db.execute(
+                select(SshEvent.ip, SshEvent.kind, SshEvent.user, SshEvent.user_valid, SshEvent.ts)
+                .where(SshEvent.ts >= now - max(bf_window, inv_window), SshEvent.kind.in_(SSH_FAILURE_KINDS)))).all()
+            accepted = (await db.execute(
+                select(SshEvent.ip, SshEvent.user, SshEvent.method, SshEvent.ts)
+                .where(SshEvent.kind == "accepted", SshEvent.ts >= now - NEW_IP_LOOKBACK - new_window)
+                .order_by(SshEvent.ts))).all()
+        by_ip: dict[str, dict] = {}
+        invalid: dict[str, set[str]] = {}
+        for ip, kind, user, valid, ts in recent:
+            entry = by_ip.setdefault(ip, {"failures": 0, "invalid_users": 0, "sample": []})
+            if ts >= now - bf_window:
+                entry["failures"] += 1
+            if ts >= now - inv_window and valid is False and user:
+                invalid.setdefault(ip, set()).add(user)
+        for ip, names in invalid.items():
+            by_ip[ip]["invalid_users"] = len(names)
+            by_ip[ip]["sample"] = sorted(names)[:5]
+        # IP novo: primeiro login aceito dele cai na janela e não há outro nos 30 dias anteriores
+        first: dict[str, tuple] = {}
+        for ip, user, method, ts in accepted:
+            first.setdefault(ip, (ts, user, method))
+        new_logins = {ip: {"user": user, "method": method, "ts": ts}
+                      for ip, (ts, user, method) in first.items() if ts >= now - new_window}
+        return {"by_ip": by_ip, "new_logins": new_logins}
 
     async def evaluate(self, ctx: Context) -> None:
         now = int(ctx.now)
@@ -289,6 +334,9 @@ async def poll_forever() -> None:
             now = time.time()
             ctx = current_context(now)
             ctx.auth = await engine.load_auth(now)
+            from app.services.ssh_metrics import ssh_state
+
+            ctx.ssh = await engine.load_ssh(now) if ssh_state.available else None
             await engine.evaluate(ctx)
             if await engine.refresh_summary():
                 hub.publish({"type": "alerts", "data": engine.cached_summary})

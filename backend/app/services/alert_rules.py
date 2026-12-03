@@ -32,6 +32,9 @@ DEFAULTS: dict[str, dict] = {
     "hermes_offline": {"enabled": True, "fire_after": 60},
     "agent_down": {"enabled": True, "fire_after": 60},
     "auth_failures": {"enabled": True, "threshold": 5, "window": 600},
+    "ssh_bruteforce": {"enabled": True, "threshold": 10, "window": 300},
+    "ssh_invalid_users": {"enabled": True, "threshold": 5, "window": 600},
+    "ssh_new_ip_login": {"enabled": True, "window": 900},
 }
 
 # faixas aceitas por campo (inclusive)
@@ -77,6 +80,8 @@ class Context:
     highlights: set[str] = field(default_factory=set)
     # falhas de login no koi-control por IP, dentro da janela da regra; None = não carregado
     auth: dict[str, dict] | None = None
+    # SSH: {"by_ip": {ip: {"failures", "invalid_users"}}, "new_logins": {ip: {...}}}; None = coletor fora
+    ssh: dict | None = None
 
 
 @dataclass
@@ -259,6 +264,39 @@ def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | 
         return Rule(rule_id, category, title, severity, p.get("fire_after", 0), clear_after, limits, observe, p,
                     p["enabled"], security)
 
+    bf, inv, new = cfg["ssh_bruteforce"], cfg["ssh_invalid_users"], cfg["ssh_new_ip_login"]
+
+    def ssh_bruteforce(ctx: Context) -> list[Observation] | None:
+        if ctx.ssh is None:
+            return None
+        out = []
+        for ip, d in ctx.ssh.get("by_ip", {}).items():
+            n = d.get("failures", 0)
+            out.append(Observation(ip, n >= bf["threshold"], n == 0, "high",
+                                   f"{n} falha(s) de SSH em {_dur(bf['window'])} vindas de {ip}",
+                                   {"ip": ip, "failures": n, "window_seconds": bf["window"]}))
+        return out
+
+    def ssh_invalid(ctx: Context) -> list[Observation] | None:
+        if ctx.ssh is None:
+            return None
+        out = []
+        for ip, d in ctx.ssh.get("by_ip", {}).items():
+            n = d.get("invalid_users", 0)
+            out.append(Observation(ip, n >= inv["threshold"], n == 0, "high",
+                                   f"{n} usuário(s) inexistente(s) tentados em {_dur(inv['window'])} por {ip}",
+                                   {"ip": ip, "distinct_invalid_users": n, "sample": d.get("sample", [])[:5],
+                                    "window_seconds": inv["window"]}))
+        return out
+
+    def ssh_new_ip(ctx: Context) -> list[Observation] | None:
+        if ctx.ssh is None:
+            return None
+        return [Observation(ip, True, False, "warning",
+                            f"login SSH aceito de {ip} (usuário {d.get('user')}, {d.get('method')}): IP sem login nos últimos 30 dias",
+                            {"ip": ip, "user": d.get("user"), "method": d.get("method"), "ts": d.get("ts")})
+                for ip, d in ctx.ssh.get("new_logins", {}).items()]
+
     return [
         _threshold_rule("cpu_high", "CPU alta", "warning", cfg["cpu_high"], "host",
                         lambda s: _pct(s.get("cpu", {}).get("percent")), "CPU"),
@@ -280,4 +318,13 @@ def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | 
         simple("auth_failures", "security", "Tentativas repetidas de login no koi-control", "high", 0,
                f"≥ {auth_threshold} falhas de login do mesmo IP em {_dur(auth_window)}", auth,
                security={"source": "koi-control", "type": "auth_failures"}),
+        simple("ssh_bruteforce", "security", "Força bruta no SSH", "high", 0,
+               f"≥ {bf['threshold']} falhas de SSH do mesmo IP em {_dur(bf['window'])}", ssh_bruteforce,
+               security={"source": "ssh", "type": "ssh_bruteforce"}),
+        simple("ssh_invalid_users", "security", "SSH com usuários inexistentes", "high", 0,
+               f"≥ {inv['threshold']} usuários inexistentes do mesmo IP em {_dur(inv['window'])}", ssh_invalid,
+               security={"source": "ssh", "type": "ssh_invalid_users"}),
+        simple("ssh_new_ip_login", "security", "Login SSH de IP novo", "warning", 0,
+               f"login aceito de IP sem login em 30 dias; alerta dura {_dur(new['window'])}", ssh_new_ip,
+               security={"source": "ssh", "type": "ssh_new_ip_login"}),
     ]
