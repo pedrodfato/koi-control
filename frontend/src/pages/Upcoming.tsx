@@ -1,10 +1,6 @@
 import type { PageId } from "../components/Sidebar";
 
-const PLANS: Record<Exclude<PageId, "overview" | "docker" | "processes" | "services" | "alerts">, { title: string; items: string[] }> = {
-  security: {
-    title: "Segurança",
-    items: ["Regras do UFW", "Portas abertas", "Tentativas de login SSH", "Usuários e grupos", "Atualizações de segurança"],
-  },
+const PLANS: Record<Exclude<PageId, "overview" | "docker" | "processes" | "services" | "alerts" | "security" | "activity">, { title: string; items: string[] }> = {
   terminal: {
     title: "Terminal",
     items: ["Terminal no navegador (como seu usuário, nunca root)", "Sessões persistentes com tmux", "Confirmação de senha para abrir"],
@@ -15,7 +11,7 @@ const PLANS: Record<Exclude<PageId, "overview" | "docker" | "processes" | "servi
   },
 };
 
-export function Upcoming({ page }: { page: Exclude<PageId, "overview" | "docker" | "processes" | "services" | "alerts"> }) {
+export function Upcoming({ page }: { page: Exclude<PageId, "overview" | "docker" | "processes" | "services" | "alerts" | "security" | "activity"> }) {
   const plan = PLANS[page];
   return (
     <section className="glass max-w-2xl p-6 sm:p-8">

@@ -240,4 +240,60 @@ export type AlertTransition = { ts: number; actor: string; from_state: AlertStat
 
 export type AlertDetail = Alert & { condition_active: boolean; transitions: AlertTransition[] };
 
-export type AlertRule = { id: string; category: AlertCategory; title: string; severity: AlertSeverity; fire_after: number; clear_after: number; limits: string };
+export type AlertRule = {
+  id: string;
+  category: AlertCategory;
+  title: string;
+  severity: AlertSeverity;
+  fire_after: number;
+  clear_after: number;
+  limits: string;
+  enabled: boolean;
+  params: Record<string, number | boolean>;
+  editable: string[];
+};
+
+export type SecurityState = "new" | "investigating" | "resolved" | "false_positive";
+
+export type SecurityEvent = {
+  id: number;
+  source: string;
+  type: string;
+  severity: AlertSeverity;
+  asset: string;
+  title: string;
+  description: string;
+  rule: string;
+  state: SecurityState;
+  first_seen: number;
+  last_seen: number;
+  occurrences: number;
+  alert_id: number | null;
+  evidence: Record<string, unknown>;
+};
+
+export type SecurityTransition = { ts: number; actor: string; from_state: SecurityState | null; to_state: SecurityState; note: string | null };
+
+export type SecurityEventDetail = SecurityEvent & { transitions: SecurityTransition[]; alert: { id: number; state: AlertState } | null };
+
+export type AuthOverview = {
+  hours: number;
+  by_ip: { ip: string; failures: number; successes: number; last_ts: number; last_failure_reason: string | null }[];
+  recent: { ts: number; actor: string; action: string; success: boolean; ip: string; reason: string | null }[];
+};
+
+export type ActivityCategory = "operational" | "security" | "audit";
+
+export type ActivityItem = {
+  ts: number;
+  category: ActivityCategory;
+  source: string;
+  kind: string;
+  title: string;
+  detail: string | null;
+  actor: string | null;
+  success: boolean | null;
+  ref: string | null;
+};
+
+export type ActivityPage = { items: ActivityItem[]; next_before: number | null };

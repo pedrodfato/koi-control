@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { SocketState } from "../hooks/useMetricsSocket";
 
-export type PageId = "overview" | "docker" | "processes" | "services" | "security" | "terminal" | "hermes" | "alerts";
+export type PageId = "overview" | "docker" | "processes" | "services" | "security" | "terminal" | "hermes" | "alerts" | "activity";
 
 export const PAGES: { id: PageId; key: string; label: string }[] = [
   { id: "overview", key: "1", label: "Visão geral" },
@@ -12,6 +12,7 @@ export const PAGES: { id: PageId; key: string; label: string }[] = [
   { id: "terminal", key: "6", label: "Terminal" },
   { id: "hermes", key: "7", label: "Hermes" },
   { id: "alerts", key: "8", label: "Alertas" },
+  { id: "activity", key: "9", label: "Atividade" },
 ];
 
 const STATE_LABEL: Record<SocketState, { text: string; tone: string; glyph: string }> = {
@@ -32,7 +33,7 @@ type Props = {
 };
 
 export function Sidebar({ current, onSelect, hostname, username, socket, onLogout, alerts }: Props) {
-  // atalhos 1–8, fora de campos de texto
+  // atalhos 1–9, fora de campos de texto
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;

@@ -178,7 +178,10 @@ export function Alerts({ summary, isAdmin }: Props) {
         )}
       </Panel>
 
-      <Panel title="Regras e limites" aside={<span className="font-mono text-xs text-ink-3">somente leitura nesta versão</span>}>
+      <Panel
+        title="Regras e limites"
+        aside={<span className="font-mono text-xs text-ink-3">{isAdmin ? "cada alteração fica na auditoria" : "somente leitura"}</span>}
+      >
         {!rules ? (
           <p className="text-sm text-ink-3">Carregando…</p>
         ) : (
@@ -190,16 +193,17 @@ export function Alerts({ summary, isAdmin }: Props) {
                   <th className="px-1 pb-2 font-normal">categoria</th>
                   <th className="px-1 pb-2 font-normal">severidade</th>
                   <th className="px-1 pb-2 font-normal">dispara / fecha</th>
+                  <th className="px-1 pb-2 font-normal" />
                 </tr>
               </thead>
               <tbody>
                 {rules.map((r) => (
-                  <tr key={r.id} className="border-t border-rim">
-                    <td className="px-1 py-1.5 text-ink">{r.title}</td>
-                    <td className="px-1 py-1.5 text-ink-2">{CATEGORY[r.category]}</td>
-                    <td className={`px-1 py-1.5 ${SEVERITY[r.severity].tone.split(" ")[0]}`}>{r.severity}</td>
-                    <td className="px-1 py-1.5 text-ink-2">{r.limits}</td>
-                  </tr>
+                  <RuleRow
+                    key={r.id}
+                    rule={r}
+                    isAdmin={isAdmin}
+                    onSaved={(updated) => setRules((cur) => (cur ?? []).map((x) => (x.id === updated.id ? updated : x)))}
+                  />
                 ))}
               </tbody>
             </table>
@@ -317,5 +321,104 @@ function AlertDetailPanel({ id, isAdmin, onChange }: { id: number; isAdmin: bool
       )}
       {error && <p className="text-crit">{error}</p>}
     </div>
+  );
+}
+
+const FIELD: Record<string, { label: string; min: number; max: number; step: number }> = {
+  fire_at: { label: "dispara acima de (%)", min: 1, max: 100, step: 1 },
+  clear_at: { label: "fecha abaixo de (%)", min: 1, max: 100, step: 1 },
+  fire_after: { label: "janela de disparo (s)", min: 0, max: 3600, step: 10 },
+  clear_after: { label: "janela de fechamento (s)", min: 0, max: 3600, step: 10 },
+  threshold: { label: "quantidade", min: 1, max: 100, step: 1 },
+  window: { label: "janela (s)", min: 60, max: 3600, step: 60 },
+};
+
+function RuleRow({ rule, isAdmin, onSaved }: { rule: AlertRule; isAdmin: boolean; onSaved: (r: AlertRule) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Record<string, number | boolean>>(rule.params);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = () => {
+    // manda só o que mudou
+    const changed = Object.fromEntries(Object.entries(draft).filter(([k, v]) => rule.params[k] !== v));
+    if (Object.keys(changed).length === 0) {
+      setEditing(false);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    api
+      .put<AlertRule>(`/api/alerts/rules/${rule.id}`, changed)
+      .then((r) => {
+        onSaved(r);
+        setDraft(r.params);
+        setEditing(false);
+      })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <>
+      <tr className={`border-t border-rim ${rule.enabled ? "" : "opacity-50"}`}>
+        <td className="px-1 py-1.5 text-ink">
+          {rule.title}
+          {!rule.enabled && <span className="ml-2 text-ink-3">(desligada)</span>}
+        </td>
+        <td className="px-1 py-1.5 text-ink-2">{CATEGORY[rule.category]}</td>
+        <td className={`px-1 py-1.5 ${SEVERITY[rule.severity].tone.split(" ")[0]}`}>{rule.severity}</td>
+        <td className="px-1 py-1.5 text-ink-2">{rule.limits}</td>
+        <td className="px-1 py-1.5 text-right">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(rule.params);
+                setError(null);
+                setEditing(!editing);
+              }}
+              aria-expanded={editing}
+              className="rounded px-2 py-0.5 text-ink-3 hover:bg-white/5 hover:text-ink"
+            >
+              {editing ? "cancelar" : "editar"}
+            </button>
+          )}
+        </td>
+      </tr>
+      {editing && (
+        <tr>
+          <td colSpan={5} className="px-1 pb-3">
+            <div className="flex flex-wrap items-end gap-3 rounded-lg border border-rim p-3">
+              {rule.editable.map((k) =>
+                k === "enabled" ? (
+                  <label key={k} className="flex items-center gap-2 text-ink-2">
+                    <input type="checkbox" checked={Boolean(draft.enabled)} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />
+                    ligada
+                  </label>
+                ) : (
+                  <label key={k} className="flex flex-col gap-1 text-ink-3">
+                    {FIELD[k]?.label ?? k}
+                    <input
+                      type="number"
+                      min={FIELD[k]?.min}
+                      max={FIELD[k]?.max}
+                      step={FIELD[k]?.step}
+                      value={Number(draft[k])}
+                      onChange={(e) => setDraft({ ...draft, [k]: e.target.valueAsNumber })}
+                      className="w-32 rounded-md border border-rim bg-white/5 px-2 py-1 text-ink"
+                    />
+                  </label>
+                ),
+              )}
+              <button type="button" disabled={busy} onClick={save} className="rounded-md bg-koi/20 px-3 py-1 text-ink hover:bg-koi/30 disabled:opacity-50">
+                {busy ? "salvando…" : "salvar"}
+              </button>
+              {error && <p className="w-full text-crit">{error}</p>}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }

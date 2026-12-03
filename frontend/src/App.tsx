@@ -5,8 +5,10 @@ import { KoiPond } from "./koi/KoiPond";
 import { Login } from "./pages/Login";
 import { Docker } from "./pages/Docker";
 import { Overview } from "./pages/Overview";
+import { Activity } from "./pages/Activity";
 import { Alerts } from "./pages/Alerts";
 import { Processes } from "./pages/Processes";
+import { Security } from "./pages/Security";
 import { Services } from "./pages/Services";
 import { Upcoming } from "./pages/Upcoming";
 import { api } from "./services/api";
@@ -62,6 +64,10 @@ function Cockpit() {
           <Services services={services} isAdmin={me.role === "admin"} />
         ) : page === "alerts" ? (
           <Alerts summary={alerts} isAdmin={me.role === "admin"} />
+        ) : page === "security" ? (
+          <Security isAdmin={me.role === "admin"} />
+        ) : page === "activity" ? (
+          <Activity isAdmin={me.role === "admin"} />
         ) : (
           <Upcoming page={page} />
         )}
