@@ -5,6 +5,9 @@ ativo, se a condição de DISPARO e a de FECHAMENTO estão verdadeiras agora; o
 ``Tracker`` exige que cada uma se mantenha pela janela da regra (histerese: entre
 as duas, nada muda). ``observe`` devolve None quando a fonte está indisponível,
 para o motor nunca fechar um alerta por falta de dado.
+
+Os limites de cada regra vêm de ``DEFAULTS`` e podem ser sobrescritos (tela de
+Alertas, guardados no banco). ``validate_update`` é a única porta de entrada deles.
 """
 
 from collections import deque
@@ -16,7 +19,52 @@ Severity = str  # info | warning | high | critical
 ALWAYS_ON_POLICIES = {"always", "unless-stopped"}
 SSH_UNITS = ("ssh.socket", "ssh.service", "sshd.service")
 RESTART_WINDOW = 600
-RESTART_THRESHOLD = 3
+
+# limites padrão; os campos de cada regra são exatamente os editáveis dela
+DEFAULTS: dict[str, dict] = {
+    "cpu_high": {"enabled": True, "fire_at": 90, "clear_at": 80, "fire_after": 300, "clear_after": 300},
+    "memory_high": {"enabled": True, "fire_at": 90, "clear_at": 85, "fire_after": 300, "clear_after": 300},
+    "disk_high": {"enabled": True, "fire_at": 90, "clear_at": 85, "fire_after": 300, "clear_after": 60},
+    "container_down": {"enabled": True, "fire_after": 60},
+    "container_restarting": {"enabled": True, "threshold": 3},
+    "service_failed": {"enabled": True},
+    "ssh_unavailable": {"enabled": True, "fire_after": 60},
+    "hermes_offline": {"enabled": True, "fire_after": 60},
+    "agent_down": {"enabled": True, "fire_after": 60},
+    "auth_failures": {"enabled": True, "threshold": 5, "window": 600},
+}
+
+# faixas aceitas por campo (inclusive)
+_RANGES = {"fire_at": (1, 100), "clear_at": (1, 100), "fire_after": (0, 3600), "clear_after": (0, 3600),
+           "threshold": (1, 100), "window": (60, 3600)}
+
+
+def validate_update(rule_id: str, current: dict, update: dict) -> dict:
+    """Aplica ``update`` sobre ``current`` e devolve os parâmetros novos. ValueError se inválido."""
+    if rule_id not in DEFAULTS:
+        raise ValueError(f"regra desconhecida: {rule_id}")
+    allowed = set(DEFAULTS[rule_id])
+    unknown = set(update) - allowed
+    if unknown:
+        raise ValueError(f"campos não editáveis nesta regra: {sorted(unknown)}")
+    out = dict(current)
+    for key, value in update.items():
+        if key == "enabled":
+            if not isinstance(value, bool):
+                raise ValueError("enabled deve ser true ou false")
+        else:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{key} deve ser numérico")
+            lo, hi = _RANGES[key]
+            if not lo <= value <= hi:
+                raise ValueError(f"{key} deve estar entre {lo} e {hi}")
+            if key in ("fire_after", "clear_after", "threshold", "window") and value != int(value):
+                raise ValueError(f"{key} deve ser inteiro")
+            value = int(value) if key != "fire_at" and key != "clear_at" else float(value)
+        out[key] = value
+    if "fire_at" in out and out["clear_at"] >= out["fire_at"]:
+        raise ValueError("o limite de fechamento precisa ficar abaixo do limite de disparo (histerese)")
+    return out
 
 
 @dataclass
@@ -27,6 +75,8 @@ class Context:
     docker: list[dict] | None    # None = Docker indisponível
     services: list[dict] | None  # None = systemd indisponível
     highlights: set[str] = field(default_factory=set)
+    # falhas de login no koi-control por IP, dentro da janela da regra; None = não carregado
+    auth: dict[str, dict] | None = None
 
 
 @dataclass
@@ -49,6 +99,10 @@ class Rule:
     clear_after: int
     limits: str
     observe: Callable[[Context], list[Observation] | None]
+    params: dict = field(default_factory=dict)
+    enabled: bool = True
+    # regras de detecção também abrem/atualizam um evento de segurança
+    security: dict | None = None
 
 
 @dataclass
@@ -75,9 +129,16 @@ def _pct(value: object) -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
 
 
-def _threshold_rule(rule_id: str, title: str, severity: Severity, fire_at: float, clear_at: float,
-                    fire_after: int, clear_after: int, asset: str, read: Callable[[dict], float | None],
-                    label: str) -> Rule:
+def _dur(seconds: int) -> str:
+    if seconds == 0:
+        return "na hora"
+    return f"{seconds // 60} min" if seconds % 60 == 0 else f"{seconds} s"
+
+
+def _threshold_rule(rule_id: str, title: str, severity: Severity, p: dict, asset: str,
+                    read: Callable[[dict], float | None], label: str) -> Rule:
+    fire_at, clear_at = p["fire_at"], p["clear_at"]
+
     def observe(ctx: Context) -> list[Observation] | None:
         if ctx.system is None:
             return None
@@ -88,8 +149,9 @@ def _threshold_rule(rule_id: str, title: str, severity: Severity, fire_at: float
                             f"{label} em {value:.0f}% (limite {fire_at:.0f}%)",
                             {"percent": round(value, 1), "fire_at": fire_at, "clear_at": clear_at})]
 
-    limits = f"> {fire_at:.0f}% por {fire_after // 60} min; fecha < {clear_at:.0f}% por {clear_after // 60 or clear_after} {'min' if clear_after >= 60 else 's'}"
-    return Rule(rule_id, "infrastructure", title, severity, fire_after, clear_after, limits, observe)
+    limits = f"> {fire_at:.0f}% por {_dur(p['fire_after'])}; fecha < {clear_at:.0f}% por {_dur(p['clear_after'])}"
+    return Rule(rule_id, "infrastructure", title, severity, p["fire_after"], p["clear_after"], limits, observe, p,
+                p["enabled"])
 
 
 def _root_disk(snap: dict) -> float | None:
@@ -97,9 +159,13 @@ def _root_disk(snap: dict) -> float | None:
     return _pct(root.get("percent")) if root else None
 
 
-def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | None = None) -> list[Rule]:
+def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | None = None,
+                overrides: dict[str, dict] | None = None) -> list[Rule]:
     exclude = set(container_exclude or ()) | {hermes_container}
+    cfg = {rid: {**d, **(overrides or {}).get(rid, {})} for rid, d in DEFAULTS.items()}
     restart_history: dict[str, deque[tuple[float, int]]] = {}
+    restart_threshold = cfg["container_restarting"]["threshold"]
+    auth_threshold, auth_window = cfg["auth_failures"]["threshold"], cfg["auth_failures"]["window"]
 
     def agent(ctx: Context) -> list[Observation]:
         return [Observation("koi-agent", not ctx.agent_ok, ctx.agent_ok, "critical",
@@ -132,7 +198,7 @@ def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | 
             while hist and hist[0][0] < ctx.now - RESTART_WINDOW:
                 hist.popleft()
             delta = max(count - min(n for _, n in hist), 0)
-            out.append(Observation(name, delta >= RESTART_THRESHOLD, delta == 0, "high",
+            out.append(Observation(name, delta >= restart_threshold, delta == 0, "high",
                                    f"container {name} reiniciou {delta} vez(es) em 10 min",
                                    {"restarts_in_window": delta, "restart_count": count, "window_seconds": RESTART_WINDOW}))
         for gone in set(restart_history) - seen:
@@ -174,22 +240,44 @@ def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | 
                             "SSH ativo" if up else "nenhuma unit de SSH ativa",
                             {u: s.get("active") for u, s in sorted(units.items())})]
 
+    def auth(ctx: Context) -> list[Observation] | None:
+        if ctx.auth is None:
+            return None
+        out = []
+        for ip, d in ctx.auth.items():
+            n = d["count"]
+            # nunca os nomes de usuário tentados: é comum digitar a senha no campo de usuário
+            out.append(Observation(ip, n >= auth_threshold, n == 0, "high",
+                                   f"{n} falha(s) de login no koi-control em {_dur(auth_window)} vindas de {ip}",
+                                   {"ip": ip, "failures": n, "window_seconds": auth_window,
+                                    "reasons": d.get("reasons", {}), "distinct_usernames": d.get("distinct_usernames", 0)}))
+        return out
+
+    def simple(rule_id: str, category: str, title: str, severity: Severity, clear_after: int, limits: str,
+               observe: Callable[[Context], list[Observation] | None], security: dict | None = None) -> Rule:
+        p = cfg[rule_id]
+        return Rule(rule_id, category, title, severity, p.get("fire_after", 0), clear_after, limits, observe, p,
+                    p["enabled"], security)
+
     return [
-        _threshold_rule("cpu_high", "CPU alta", "warning", 90, 80, 300, 300, "host",
+        _threshold_rule("cpu_high", "CPU alta", "warning", cfg["cpu_high"], "host",
                         lambda s: _pct(s.get("cpu", {}).get("percent")), "CPU"),
-        _threshold_rule("memory_high", "Memória alta", "warning", 90, 85, 300, 300, "host",
+        _threshold_rule("memory_high", "Memória alta", "warning", cfg["memory_high"], "host",
                         lambda s: _pct(s.get("memory", {}).get("percent")), "RAM"),
-        _threshold_rule("disk_high", "Disco quase cheio", "critical", 90, 85, 300, 60, "/", _root_disk, "disco /"),
-        Rule("container_down", "docker", "Container crítico parado", "critical", 60, 0,
-             "política always/unless-stopped e parado por 1 min", container_down),
-        Rule("container_restarting", "docker", "Container reiniciando", "high", 0, 0,
-             f"≥ {RESTART_THRESHOLD} reinícios em 10 min; fecha após 10 min sem reinício", container_restarting),
-        Rule("service_failed", "services", "Serviço com falha", "high", 0, 0,
-             "unit em failed (critical se estiver em destaque)", service_failed),
-        Rule("ssh_unavailable", "services", "SSH indisponível", "critical", 60, 0,
-             "nenhuma unit de SSH ativa por 1 min", ssh),
-        Rule("hermes_offline", "hermes", "Hermes offline", "warning", 60, 0,
-             f"container {hermes_container} parado ou ausente por 1 min", hermes),
-        Rule("agent_down", "system", "koi-agent fora do ar", "critical", 60, 0,
-             "agent sem responder por 1 min", agent),
+        _threshold_rule("disk_high", "Disco quase cheio", "critical", cfg["disk_high"], "/", _root_disk, "disco /"),
+        simple("container_down", "docker", "Container crítico parado", "critical", 0,
+               f"política always/unless-stopped e parado por {_dur(cfg['container_down']['fire_after'])}", container_down),
+        simple("container_restarting", "docker", "Container reiniciando", "high", 0,
+               f"≥ {restart_threshold} reinícios em 10 min; fecha após 10 min sem reinício", container_restarting),
+        simple("service_failed", "services", "Serviço com falha", "high", 0,
+               "unit em failed (critical se estiver em destaque)", service_failed),
+        simple("ssh_unavailable", "services", "SSH indisponível", "critical", 0,
+               f"nenhuma unit de SSH ativa por {_dur(cfg['ssh_unavailable']['fire_after'])}", ssh),
+        simple("hermes_offline", "hermes", "Hermes offline", "warning", 0,
+               f"container {hermes_container} parado ou ausente por {_dur(cfg['hermes_offline']['fire_after'])}", hermes),
+        simple("agent_down", "system", "koi-agent fora do ar", "critical", 0,
+               f"agent sem responder por {_dur(cfg['agent_down']['fire_after'])}", agent),
+        simple("auth_failures", "security", "Tentativas repetidas de login no koi-control", "high", 0,
+               f"≥ {auth_threshold} falhas de login do mesmo IP em {_dur(auth_window)}", auth,
+               security={"source": "koi-control", "type": "auth_failures"}),
     ]

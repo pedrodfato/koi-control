@@ -155,3 +155,50 @@ class AlertTransition(Base):
     from_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
     to_state: Mapped[str] = mapped_column(String(16))
     note: Mapped[str | None] = mapped_column(String(256), nullable=True)
+
+
+class AlertRuleSetting(Base):
+    """Limites de uma regra editados pelo admin. Sem linha aqui, valem os padrões do código."""
+
+    __tablename__ = "alert_rule_settings"
+
+    rule: Mapped[str] = mapped_column(String(64), primary_key=True)
+    params: Mapped[str] = mapped_column(Text)  # JSON validado por alert_rules.validate_update
+    updated_at: Mapped[int] = mapped_column(Integer)
+    updated_by: Mapped[str] = mapped_column(String(32))
+
+
+class SecurityEvent(Base):
+    """Evento de segurança detectado por regra. Triagem humana: nunca se resolve sozinho."""
+
+    __tablename__ = "security_events"
+    __table_args__ = (Index("ix_security_events_key_state", "dedup_key", "state"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    dedup_key: Mapped[str] = mapped_column(String(320))
+    source: Mapped[str] = mapped_column(String(32))        # koi-control | ssh | ufw ...
+    type: Mapped[str] = mapped_column(String(64), index=True)
+    severity: Mapped[str] = mapped_column(String(16))
+    asset: Mapped[str] = mapped_column(String(256))
+    title: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(String(512))
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rule: Mapped[str] = mapped_column(String(64))
+    # new | investigating | resolved | false_positive
+    state: Mapped[str] = mapped_column(String(16), index=True)
+    first_seen: Mapped[int] = mapped_column(Integer, index=True)
+    last_seen: Mapped[int] = mapped_column(Integer)
+    occurrences: Mapped[int] = mapped_column(Integer, default=1)
+    alert_id: Mapped[int | None] = mapped_column(ForeignKey("alerts.id", ondelete="SET NULL"), nullable=True)
+
+
+class SecurityEventTransition(Base):
+    __tablename__ = "security_event_transitions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("security_events.id", ondelete="CASCADE"), index=True)
+    ts: Mapped[int] = mapped_column(Integer, index=True)
+    actor: Mapped[str] = mapped_column(String(32))
+    from_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    to_state: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(String(256), nullable=True)

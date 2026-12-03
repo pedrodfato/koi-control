@@ -7,9 +7,9 @@ from app.services.alert_rules import Context, Tracker, build_rules
 RULES = {r.id: r for r in build_rules(hermes_container="hermes", container_exclude={"ignorado"})}
 
 
-def ctx(now=1000.0, system=None, agent_ok=True, docker=None, services=None, highlights=()):
+def ctx(now=1000.0, system=None, agent_ok=True, docker=None, services=None, highlights=(), auth=None):
     return Context(now=now, system=system, agent_ok=agent_ok, docker=docker, services=services,
-                   highlights=set(highlights))
+                   highlights=set(highlights), auth=auth)
 
 
 def system(cpu=10.0, mem=40.0, disk=50.0):
@@ -166,3 +166,66 @@ def test_every_rule_has_category_and_title():
     cats = {"infrastructure", "docker", "services", "security", "hermes", "system"}
     for r in RULES.values():
         assert r.category in cats and r.title and r.severity in {"info", "warning", "high", "critical"}
+
+
+# ---------- limites configuráveis ----------
+
+from app.services.alert_rules import DEFAULTS, validate_update  # noqa: E402
+
+
+def test_overrides_change_thresholds_and_limits_text():
+    rules = {r.id: r for r in build_rules(overrides={"cpu_high": {"fire_at": 70, "clear_at": 60, "fire_after": 120},
+                                                       "agent_down": {"enabled": False}})}
+    cpu = rules["cpu_high"]
+    assert cpu.fire_after == 120 and "> 70%" in cpu.limits and "2 min" in cpu.limits
+    [o] = cpu.observe(ctx(system=system(cpu=75.0)))
+    assert o.fire
+    assert rules["agent_down"].enabled is False and rules["memory_high"].enabled is True
+
+
+def test_restart_and_auth_thresholds_are_configurable():
+    rules = {r.id: r for r in build_rules(overrides={"container_restarting": {"threshold": 1},
+                                                       "auth_failures": {"threshold": 2, "window": 300}})}
+    rules["container_restarting"].observe(ctx(now=0, docker=[container("web", restarts=0)]))
+    [o] = rules["container_restarting"].observe(ctx(now=10, docker=[container("web", restarts=1)]))
+    assert o.fire
+    [a] = rules["auth_failures"].observe(ctx(auth={"100.64.0.9": {"count": 2, "reasons": {}, "distinct_usernames": 1}}))
+    assert a.fire and a.evidence["window_seconds"] == 300
+
+
+@pytest.mark.parametrize("rule_id,update", [
+    ("cpu_high", {"fire_at": 50}),                       # fechamento 80 >= disparo 50
+    ("cpu_high", {"fire_at": 0}),
+    ("cpu_high", {"fire_at": 101}),
+    ("cpu_high", {"fire_after": 3601}),
+    ("cpu_high", {"fire_after": 1.5}),
+    ("cpu_high", {"fire_after": True}),
+    ("cpu_high", {"threshold": 3}),                      # campo de outra regra
+    ("cpu_high", {"enabled": "sim"}),
+    ("auth_failures", {"window": 30}),
+    ("service_failed", {"fire_after": 10}),
+    ("nao_existe", {"enabled": False}),
+])
+def test_validate_update_rejects(rule_id, update):
+    current = DEFAULTS.get(rule_id, {})
+    with pytest.raises(ValueError):
+        validate_update(rule_id, current, update)
+
+
+def test_validate_update_accepts_and_merges():
+    out = validate_update("cpu_high", DEFAULTS["cpu_high"], {"fire_at": 95, "clear_at": 70, "enabled": False})
+    assert out == {"enabled": False, "fire_at": 95.0, "clear_at": 70.0, "fire_after": 300, "clear_after": 300}
+
+
+# ---------- falhas de login no koi-control ----------
+
+def test_auth_failures_rule():
+    out = obs("auth_failures", ctx(auth={
+        "100.64.0.7": {"count": 6, "reasons": {"bad_credentials": 6}, "distinct_usernames": 3},
+        "100.64.0.8": {"count": 1, "reasons": {"bad_credentials": 1}, "distinct_usernames": 1}}))
+    assert out["100.64.0.7"].fire and not out["100.64.0.8"].fire
+    ev = out["100.64.0.7"].evidence
+    assert ev == {"ip": "100.64.0.7", "failures": 6, "window_seconds": 600,
+                  "reasons": {"bad_credentials": 6}, "distinct_usernames": 3}
+    assert RULES["auth_failures"].security == {"source": "koi-control", "type": "auth_failures"}
+    assert obs("auth_failures", ctx(auth=None)) is None

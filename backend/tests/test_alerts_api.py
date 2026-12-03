@@ -106,7 +106,7 @@ def test_summary_and_rules(client, engine):
         "active": 2, "by_severity": {"warning": 1, "critical": 1}, "by_category": {"infrastructure": 1, "docker": 1}}
     rules = {r["id"]: r for r in client.get("/api/alerts/rules").json()}
     assert rules["cpu_high"]["severity"] == "warning" and rules["cpu_high"]["fire_after"] == 300
-    assert "90%" in rules["cpu_high"]["limits"] and len(rules) == 9
+    assert "90%" in rules["cpu_high"]["limits"] and len(rules) == 10
 
 
 def test_viewer_reads_but_cannot_act(client, engine):

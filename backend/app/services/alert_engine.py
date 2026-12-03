@@ -10,11 +10,14 @@ import asyncio
 import json
 import logging
 import time
+from collections import Counter
+from collections.abc import Callable
+from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, select
 
 from app.core.config import get_settings
-from app.database.models import Alert, AlertTransition
+from app.database.models import Alert, AlertRuleSetting, AlertTransition, AuditLog, SecurityEvent, SecurityEventTransition
 from app.database.session import sessionmaker
 from app.services.alert_rules import Context, Observation, Rule, Tracker, build_rules
 
@@ -28,6 +31,8 @@ RETENTION_DAYS = 90
 MAX_EVIDENCE = 2000
 SYSTEM_ACTOR = "sistema"
 ACTIVE = ("open", "acknowledged")
+SECURITY_OPEN = ("new", "investigating")
+AUTH_FAILURE_ACTIONS = ("auth.login", "auth.refresh_reuse")
 
 
 def _evidence(data: dict) -> str:
@@ -36,8 +41,10 @@ def _evidence(data: dict) -> str:
 
 
 class AlertEngine:
-    def __init__(self, rules: list[Rule]) -> None:
+    def __init__(self, rules: list[Rule], factory: Callable[[dict], list[Rule]] | None = None) -> None:
         self.rules = {r.id: r for r in rules}
+        self._factory = factory  # reconstrói as regras com limites editados
+        self.overrides: dict[str, dict] = {}
         self.trackers: dict[str, Tracker] = {}
         self.last_obs: dict[str, Observation] = {}
         self._touched: dict[str, float] = {}
@@ -47,8 +54,53 @@ class AlertEngine:
     async def restore(self) -> None:
         async with sessionmaker()() as db:
             keys = (await db.execute(select(Alert.dedup_key).where(Alert.state.in_(ACTIVE)))).scalars().all()
+            rows = (await db.execute(select(AlertRuleSetting))).scalars().all()
         for key in keys:
             self.trackers[key] = Tracker(firing=True)
+        for row in rows:
+            try:
+                self.overrides[row.rule] = json.loads(row.params)
+            except json.JSONDecodeError:
+                log.warning("limites inválidos no banco para %s; usando os padrões", row.rule)
+        self._rebuild()
+
+    def _rebuild(self) -> None:
+        if self._factory is not None:
+            self.rules = {r.id: r for r in self._factory(self.overrides)}
+
+    def apply_overrides(self, rule_id: str, params: dict) -> None:
+        """Limites novos valem a partir da próxima avaliação (janelas em curso seguem)."""
+        self.overrides[rule_id] = params
+        self._rebuild()
+
+    async def load_auth(self, now: float) -> dict[str, dict] | None:
+        """Falhas de login no koi-control por IP, na janela da regra auth_failures."""
+        rule = self.rules.get("auth_failures")
+        if rule is None or not rule.enabled:
+            return None
+        since = datetime.fromtimestamp(now - rule.params["window"], UTC)
+        async with sessionmaker()() as db:
+            rows = (await db.execute(
+                select(AuditLog.ip, AuditLog.action, AuditLog.actor, AuditLog.detail)
+                .where(AuditLog.action.in_(AUTH_FAILURE_ACTIONS), AuditLog.success.is_(False), AuditLog.ts >= since)
+            )).all()
+        out: dict[str, dict] = {}
+        users: dict[str, set[str]] = {}
+        for ip, action, actor, detail in rows:
+            key = ip or "desconhecido"
+            entry = out.setdefault(key, {"count": 0, "reasons": Counter()})
+            entry["count"] += 1
+            reason = "refresh_reuse" if action == "auth.refresh_reuse" else "bad_credentials"
+            try:
+                reason = json.loads(detail).get("reason", reason) if detail and action == "auth.login" else reason
+            except (json.JSONDecodeError, AttributeError):
+                pass
+            entry["reasons"][str(reason)[:32]] += 1
+            users.setdefault(key, set()).add(actor)
+        for key, entry in out.items():
+            entry["reasons"] = dict(entry["reasons"])
+            entry["distinct_usernames"] = len(users[key])
+        return out
 
     def condition_active(self, key: str) -> bool:
         obs = self.last_obs.get(key)
@@ -61,6 +113,9 @@ class AlertEngine:
     async def evaluate(self, ctx: Context) -> None:
         now = int(ctx.now)
         for rule in self.rules.values():
+            if not rule.enabled:
+                await self._drop_rule(rule.id, now)
+                continue
             observed = rule.observe(ctx)
             if observed is None:
                 continue  # fonte indisponível: nada abre e nada fecha
@@ -83,6 +138,30 @@ class AlertEngine:
                     await self._clear(key, now, "o ativo não aparece mais na fonte")
                 self.last_obs.pop(key, None)
 
+    async def _drop_rule(self, rule_id: str, now: int) -> None:
+        prefix = f"{rule_id}:"
+        for key in [k for k in self.trackers if k.startswith(prefix)]:
+            if self.trackers.pop(key).firing:
+                await self._clear(key, now, "regra desativada")
+            self.last_obs.pop(key, None)
+
+    async def _security_event(self, db, rule: Rule, key: str, obs: Observation, now: int, alert_id: int) -> None:
+        sec = rule.security or {}
+        event = (await db.execute(select(SecurityEvent).where(
+            SecurityEvent.dedup_key == key, SecurityEvent.state.in_(SECURITY_OPEN)))).scalar()
+        if event is not None:  # mesma origem ainda em triagem: o evento cresce, não duplica
+            event.last_seen, event.occurrences, event.alert_id = now, event.occurrences + 1, alert_id
+            event.evidence, event.description, event.severity = _evidence(obs.evidence), obs.summary[:512], obs.severity
+            return
+        event = SecurityEvent(dedup_key=key, source=sec.get("source", "koi-control"), type=sec.get("type", rule.id),
+                              severity=obs.severity, asset=obs.asset[:256], title=rule.title,
+                              description=obs.summary[:512], evidence=_evidence(obs.evidence), rule=rule.id,
+                              state="new", first_seen=now, last_seen=now, occurrences=1, alert_id=alert_id)
+        db.add(event)
+        await db.flush()
+        db.add(SecurityEventTransition(event_id=event.id, ts=now, actor=SYSTEM_ACTOR, from_state=None, to_state="new"))
+        log.warning("evento de segurança: %s (%s)", key, obs.summary)
+
     async def _fire(self, rule: Rule, key: str, obs: Observation, now: int) -> None:
         self._touched[key] = now
         async with sessionmaker()() as db:
@@ -103,6 +182,7 @@ class AlertEngine:
                 db.add(AlertTransition(alert_id=recent.id, ts=now, actor=SYSTEM_ACTOR, from_state="resolved",
                                        to_state="open", note="reaberto dentro do cooldown"))
                 log.warning("alerta reaberto: %s (%s)", key, obs.summary)
+                alert_id = recent.id
             else:
                 alert = Alert(dedup_key=key, rule=rule.id, category=rule.category, severity=obs.severity,
                               asset=obs.asset[:256], title=rule.title, description=obs.summary[:512], state="open",
@@ -111,6 +191,9 @@ class AlertEngine:
                 await db.flush()
                 db.add(AlertTransition(alert_id=alert.id, ts=now, actor=SYSTEM_ACTOR, from_state=None, to_state="open"))
                 log.warning("alerta aberto: %s (%s)", key, obs.summary)
+                alert_id = alert.id
+            if rule.security:
+                await self._security_event(db, rule, key, obs, now, alert_id)
             await db.commit()
 
     async def _clear(self, key: str, now: int, note: str) -> None:
@@ -132,6 +215,11 @@ class AlertEngine:
             if alert is not None:
                 alert.last_seen_at, alert.evidence = now, _evidence(obs.evidence)
                 alert.description, alert.severity = obs.summary[:512], obs.severity
+                event = (await db.execute(select(SecurityEvent).where(
+                    SecurityEvent.dedup_key == key, SecurityEvent.state.in_(SECURITY_OPEN)))).scalar()
+                if event is not None:
+                    event.last_seen, event.evidence = now, _evidence(obs.evidence)
+                    event.description = obs.summary[:512]
                 await db.commit()
 
     async def summary(self) -> dict:
@@ -156,6 +244,8 @@ class AlertEngine:
         cutoff = int(now) - RETENTION_DAYS * 86400
         async with sessionmaker()() as db:
             await db.execute(delete(Alert).where(Alert.state == "resolved", Alert.resolved_at < cutoff))
+            await db.execute(delete(SecurityEvent).where(SecurityEvent.state.not_in(SECURITY_OPEN),
+                                                         SecurityEvent.last_seen < cutoff))
             await db.commit()
 
 
@@ -166,7 +256,11 @@ def get_engine() -> AlertEngine:
     global _engine
     if _engine is None:
         s = get_settings()
-        _engine = AlertEngine(build_rules(s.hermes_container, set(s.alert_container_exclude)))
+
+        def factory(overrides: dict) -> list[Rule]:
+            return build_rules(s.hermes_container, set(s.alert_container_exclude), overrides)
+
+        _engine = AlertEngine(factory({}), factory)
     return _engine
 
 
@@ -193,7 +287,9 @@ async def poll_forever() -> None:
         started = time.monotonic()
         try:
             now = time.time()
-            await engine.evaluate(current_context(now))
+            ctx = current_context(now)
+            ctx.auth = await engine.load_auth(now)
+            await engine.evaluate(ctx)
             if await engine.refresh_summary():
                 hub.publish({"type": "alerts", "data": engine.cached_summary})
             if started - last_prune >= 3600:

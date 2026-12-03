@@ -249,3 +249,110 @@ def test_refresh_summary_reports_changes(db):
         return first, await eng.refresh_summary(), await eng.refresh_summary(), eng.cached_summary["active"]
 
     assert run(scenario) == (False, True, False, 1)
+
+
+# ---------- regras desligadas, limites do banco, eventos de segurança ----------
+
+import json  # noqa: E402
+from datetime import UTC, datetime, timedelta  # noqa: E402
+
+from app.database.models import AlertRuleSetting, AuditLog, SecurityEvent, SecurityEventTransition  # noqa: E402
+from app.services.alert_rules import build_rules  # noqa: E402
+
+
+def test_disabled_rule_resolves_its_active_alerts(db):
+    sw = Switch()
+    eng = make_engine(sw)
+
+    async def scenario():
+        sw.state = {"web": (True, False)}
+        await eng.evaluate(ctx(0))
+        eng.rules["teste"].enabled = False
+        await eng.evaluate(ctx(10))
+        await eng.evaluate(ctx(20))  # nada mais acontece com a regra desligada
+        return await alerts()
+
+    [a] = run(scenario)
+    assert a.state == "resolved"
+    assert run(lambda: transitions(a.id))[-1] == ("sistema", "open", "resolved")
+
+
+def test_restore_loads_overrides_from_db(db):
+    async def scenario():
+        async with sessionmaker()() as s:
+            s.add(AlertRuleSetting(rule="cpu_high", updated_at=1, updated_by="pedro",
+                                   params=json.dumps({"enabled": True, "fire_at": 70, "clear_at": 60,
+                                                      "fire_after": 60, "clear_after": 60})))
+            await s.commit()
+        eng = AlertEngine(build_rules(), lambda ov: build_rules(overrides=ov))
+        await eng.restore()
+        return eng.rules["cpu_high"]
+
+    rule = run(scenario)
+    assert rule.params["fire_at"] == 70 and rule.fire_after == 60
+
+
+def _failures(ip, n, minutes_ago=1, action="auth.login", reason="bad_credentials"):
+    ts = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+    return [AuditLog(ts=ts, actor=f"user{i}", action=action, success=False, ip=ip,
+                     detail=json.dumps({"reason": reason}) if action == "auth.login" else None) for i in range(n)]
+
+
+def test_load_auth_groups_failures_by_ip_within_window(db):
+    async def scenario():
+        async with sessionmaker()() as s:
+            s.add_all(_failures("100.64.0.7", 4) + _failures("100.64.0.7", 1, reason="locked")
+                      + _failures("100.64.0.7", 1, action="auth.refresh_reuse")
+                      + _failures("100.64.0.8", 2, minutes_ago=30)  # fora da janela de 10 min
+                      + [AuditLog(ts=datetime.now(UTC), actor="pedro", action="auth.login", success=True, ip="100.64.0.9")])
+            await s.commit()
+        eng = AlertEngine(build_rules())
+        return await eng.load_auth(datetime.now(UTC).timestamp())
+
+    out = run(scenario)
+    assert set(out) == {"100.64.0.7"}
+    assert out["100.64.0.7"] == {"count": 6, "reasons": {"bad_credentials": 4, "locked": 1, "refresh_reuse": 1},
+                                 "distinct_usernames": 4}  # user0..user3 (os outros repetem user0)
+
+
+def test_auth_rule_opens_alert_and_security_event_once(db):
+    async def scenario():
+        async with sessionmaker()() as s:
+            s.add_all(_failures("100.64.0.7", 6))
+            await s.commit()
+        eng = AlertEngine(build_rules())
+        now = datetime.now(UTC).timestamp()
+        for t in (now, now + 10, now + 20):
+            c = Context(now=t, system=None, agent_ok=True, docker=None, services=None)
+            c.auth = await eng.load_auth(t)
+            await eng.evaluate(c)
+        async with sessionmaker()() as s:
+            events = list((await s.execute(select(SecurityEvent))).scalars())
+            trans = list((await s.execute(select(SecurityEventTransition))).scalars())
+        return await alerts(), events, trans
+
+    [alert], [event], [trans] = run(scenario)
+    assert (alert.rule, alert.category, alert.severity, alert.asset) == ("auth_failures", "security", "high", "100.64.0.7")
+    assert (event.state, event.source, event.type, event.asset, event.alert_id) == \
+        ("new", "koi-control", "auth_failures", "100.64.0.7", alert.id)
+    assert json.loads(event.evidence)["failures"] == 6 and "user0" not in event.evidence
+    assert (trans.actor, trans.from_state, trans.to_state) == ("sistema", None, "new")
+
+
+def test_reopened_alert_grows_the_open_security_event(db):
+    sw = Switch()
+    rule = Rule("det", "security", "Detecção", "high", 0, 0, "x", sw.observe, security={"source": "ssh", "type": "x"})
+    eng = AlertEngine([rule])
+
+    async def scenario():
+        sw.state = {"1.2.3.4": (True, False)}
+        await eng.evaluate(ctx(0))
+        sw.state = {"1.2.3.4": (False, True)}
+        await eng.evaluate(ctx(10))
+        sw.state = {"1.2.3.4": (True, False)}
+        await eng.evaluate(ctx(20))
+        async with sessionmaker()() as s:
+            return list((await s.execute(select(SecurityEvent))).scalars())
+
+    [event] = run(scenario)
+    assert event.occurrences == 2 and event.state == "new"
