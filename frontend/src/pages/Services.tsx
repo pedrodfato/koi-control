@@ -218,7 +218,7 @@ export function Services({ services }: Props) {
                   <th className="px-1 pb-2 font-normal">serviço</th>
                   <th className="px-1 pb-2 font-normal">estado</th>
                   <th className="px-1 pb-2 font-normal">inicialização</th>
-                  <th className="px-1 pb-2 text-right font-normal">ligado há</th>
+                  <th className="whitespace-nowrap px-1 pb-2 text-right font-normal">ligado há</th>
                   <th className="px-1 pb-2 text-right font-normal">reinícios</th>
                   <th className="px-1 pb-2 text-right font-normal">PID</th>
                 </tr>

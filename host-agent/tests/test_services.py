@@ -126,6 +126,11 @@ def test_invalid_unit_names_are_dropped():
     assert result["services"][0]["triggered_by"] == ["ssh.socket"]
 
 
+def test_alphabetical_order_ignores_case():
+    fake = FakeSystemctl([block("NetworkManager.service"), block("accounts.service"), block("zz.service")], files=[])
+    assert [s["unit"] for s in collect(fake)[0]["services"]] == ["accounts.service", "NetworkManager.service", "zz.service"]
+
+
 def test_cap_and_truncated():
     fake = FakeSystemctl([block(f"s{i:04d}.service") for i in range(MAX_SERVICES + 1)], files=[])
     result, _ = collect(fake)

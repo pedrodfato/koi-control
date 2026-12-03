@@ -146,5 +146,5 @@ class ServiceCollector:
         rows = {r["unit"]: r for r in (_row(p, unit_files) for p in shown) if r is not None}
         for unit, state in unit_files.items():
             rows.setdefault(unit, _not_loaded(unit, state))
-        ordered = [rows[u] for u in sorted(rows)]
+        ordered = [rows[u] for u in sorted(rows, key=str.lower)]
         return {"ts": time.time(), "truncated": len(ordered) > MAX_SERVICES, "services": ordered[:MAX_SERVICES]}
