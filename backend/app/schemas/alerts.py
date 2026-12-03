@@ -11,6 +11,17 @@ _CONTROL = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]")
 Category = Literal["infrastructure", "docker", "services", "security", "hermes", "system"]
 
 
+def parse_json_dict(value: object) -> object:
+    """Evidências ficam como JSON no banco; na resposta viram objeto (ou {} se inválidas)."""
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return value or {}
+
+
 class _Out(BaseModel):
     model_config = ConfigDict(extra="ignore", from_attributes=True)
 
@@ -36,13 +47,7 @@ class AlertOut(_Out):
     @field_validator("evidence", mode="before")
     @classmethod
     def _parse_evidence(cls, value: object) -> object:
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except json.JSONDecodeError:
-                return {}
-            return parsed if isinstance(parsed, dict) else {}
-        return value or {}
+        return parse_json_dict(value)
 
 
 class AlertTransitionOut(_Out):
@@ -72,6 +77,9 @@ class RuleOut(_Out):
     fire_after: int
     clear_after: int
     limits: str
+    enabled: bool = True
+    params: dict = {}
+    editable: list[str] = []
 
 
 class AlertActionIn(BaseModel):

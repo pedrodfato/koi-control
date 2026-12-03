@@ -4,15 +4,16 @@ Resolver à mão só vale quando a condição de disparo não está ativa agora:
 cuja causa continua presente não some por um clique.
 """
 
+import json
 import time
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import Principal, client_ip, require_role
-from app.database.models import Alert, AlertTransition
+from app.database.models import Alert, AlertRuleSetting, AlertTransition
 from app.database.session import get_db
 from app.schemas.alerts import (
     AlertActionIn,
@@ -25,6 +26,7 @@ from app.schemas.alerts import (
 )
 from app.services import alert_engine, audit
 from app.services.alert_engine import ACTIVE
+from app.services.alert_rules import DEFAULTS, Rule, validate_update
 from app.services.metrics import hub
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
@@ -55,9 +57,45 @@ async def summary(_: Principal = Depends(require_role("viewer"))) -> dict:
     return engine.cached_summary
 
 
+def _rule_out(rule: Rule) -> dict:
+    out = RuleOut.model_validate(rule).model_dump()
+    out["editable"] = sorted(DEFAULTS.get(rule.id, {}))
+    return out
+
+
 @router.get("/rules", response_model=list[RuleOut])
 async def rules(_: Principal = Depends(require_role("viewer"))) -> list:
-    return list(alert_engine.get_engine().rules.values())
+    return [_rule_out(r) for r in alert_engine.get_engine().rules.values()]
+
+
+@router.put("/rules/{rule_id}", response_model=RuleOut)
+async def update_rule(
+    rule_id: str,
+    request: Request,
+    body: dict[str, Any] = Body(...),
+    principal: Principal = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    engine = alert_engine.get_engine()
+    rule = engine.rules.get(rule_id)
+    if rule is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "regra não encontrada")
+    if not body or len(body) > len(DEFAULTS[rule_id]):
+        raise HTTPException(422, "informe só os campos a alterar")
+    before = dict(rule.params)
+    try:
+        after = validate_update(rule_id, before, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    row = await db.get(AlertRuleSetting, rule_id)
+    if row is None:
+        row = AlertRuleSetting(rule=rule_id)
+        db.add(row)
+    row.params, row.updated_at, row.updated_by = json.dumps(after), int(time.time()), principal.username[:32]
+    await audit.record(db, actor=principal.username, action="alert.rule.update", target=rule_id, success=True,
+                       ip=client_ip(request), detail={"before": before, "after": after})
+    engine.apply_overrides(rule_id, after)
+    return _rule_out(engine.rules[rule_id])
 
 
 async def _detail(db: AsyncSession, alert: Alert) -> dict:

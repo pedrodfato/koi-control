@@ -10,7 +10,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.api import alerts, audit, auth, docker, processes, services, system, ws
+from app.api import activity, alerts, audit, auth, docker, processes, security, services, system, ws
 from app.core.config import get_settings
 from app.core.middleware import SecurityMiddleware
 from app.core.ratelimit import limiter
@@ -65,6 +65,8 @@ def create_app() -> FastAPI:
     app.include_router(processes.router)
     app.include_router(services.router)
     app.include_router(alerts.router)
+    app.include_router(security.router)
+    app.include_router(activity.router)
     app.include_router(ws.router)
 
     @app.get("/api/health")
