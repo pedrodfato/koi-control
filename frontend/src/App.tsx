@@ -5,6 +5,7 @@ import { KoiPond } from "./koi/KoiPond";
 import { Login } from "./pages/Login";
 import { Docker } from "./pages/Docker";
 import { Overview } from "./pages/Overview";
+import { Alerts } from "./pages/Alerts";
 import { Processes } from "./pages/Processes";
 import { Services } from "./pages/Services";
 import { Upcoming } from "./pages/Upcoming";
@@ -21,7 +22,7 @@ function Cockpit() {
   const { me, logout } = useAuth();
   const [page, setPage] = useState<PageId>(pageFromHash);
   const [info, setInfo] = useState<SystemInfo | null>(null);
-  const { latest, series, state, agentError, docker, processes, services } = useMetricsSocket(Boolean(me));
+  const { latest, series, state, agentError, docker, processes, services, alerts } = useMetricsSocket(Boolean(me));
 
   useEffect(() => {
     const onHash = () => setPage(pageFromHash());
@@ -48,6 +49,7 @@ function Cockpit() {
         username={me.username}
         socket={state}
         onLogout={logout}
+        alerts={alerts ? { active: alerts.active, critical: alerts.by_severity.critical ?? 0 } : undefined}
       />
       <main className="min-w-0 flex-1">
         {page === "overview" ? (
@@ -58,6 +60,8 @@ function Cockpit() {
           <Processes processes={processes} />
         ) : page === "services" ? (
           <Services services={services} isAdmin={me.role === "admin"} />
+        ) : page === "alerts" ? (
+          <Alerts summary={alerts} isAdmin={me.role === "admin"} />
         ) : (
           <Upcoming page={page} />
         )}

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { SocketState } from "../hooks/useMetricsSocket";
 
-export type PageId = "overview" | "docker" | "processes" | "services" | "security" | "terminal" | "hermes";
+export type PageId = "overview" | "docker" | "processes" | "services" | "security" | "terminal" | "hermes" | "alerts";
 
 export const PAGES: { id: PageId; key: string; label: string }[] = [
   { id: "overview", key: "1", label: "Visão geral" },
@@ -11,6 +11,7 @@ export const PAGES: { id: PageId; key: string; label: string }[] = [
   { id: "security", key: "5", label: "Segurança" },
   { id: "terminal", key: "6", label: "Terminal" },
   { id: "hermes", key: "7", label: "Hermes" },
+  { id: "alerts", key: "8", label: "Alertas" },
 ];
 
 const STATE_LABEL: Record<SocketState, { text: string; tone: string; glyph: string }> = {
@@ -27,10 +28,11 @@ type Props = {
   username: string;
   socket: SocketState;
   onLogout: () => void;
+  alerts?: { active: number; critical: number };
 };
 
-export function Sidebar({ current, onSelect, hostname, username, socket, onLogout }: Props) {
-  // atalhos 1–7, fora de campos de texto
+export function Sidebar({ current, onSelect, hostname, username, socket, onLogout, alerts }: Props) {
+  // atalhos 1–8, fora de campos de texto
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -69,6 +71,14 @@ export function Sidebar({ current, onSelect, hostname, username, socket, onLogou
                 >
                   <kbd className={`font-mono text-[11px] ${active ? "text-koi-bright" : "text-ink-3"}`}>{p.key}</kbd>
                   {p.label}
+                  {p.id === "alerts" && alerts && alerts.active > 0 && (
+                    <span
+                      className={`ml-auto rounded-full px-1.5 font-mono text-[11px] ${alerts.critical ? "bg-crit/25 text-crit" : "bg-warn/20 text-warn"}`}
+                      aria-label={`${alerts.active} alerta(s) ativo(s)`}
+                    >
+                      {alerts.active}
+                    </span>
+                  )}
                 </button>
               </li>
             );

@@ -1,0 +1,321 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Panel } from "../components/Panel";
+import { api, ApiError } from "../services/api";
+import { duration } from "../services/format";
+import type { Alert, AlertCategory, AlertDetail, AlertRule, AlertSeverity, AlertState, AlertSummary } from "../services/types";
+
+type View = "active" | "resolved" | "all";
+
+const SEVERITY: Record<AlertSeverity, { text: string; tone: string; rank: number }> = {
+  critical: { text: "critical", tone: "text-crit border-crit/60 bg-crit/10", rank: 0 },
+  high: { text: "high", tone: "text-crit border-crit/30", rank: 1 },
+  warning: { text: "warning", tone: "text-warn border-warn/40", rank: 2 },
+  info: { text: "info", tone: "text-ink-2 border-rim", rank: 3 },
+};
+
+const STATE: Record<AlertState, { text: string; tone: string }> = {
+  open: { text: "aberto", tone: "text-crit" },
+  acknowledged: { text: "reconhecido", tone: "text-warn" },
+  resolved: { text: "resolvido", tone: "text-ok" },
+};
+
+const CATEGORY: Record<AlertCategory, string> = {
+  infrastructure: "Infraestrutura",
+  docker: "Docker",
+  services: "Serviços",
+  security: "Segurança",
+  hermes: "Hermes",
+  system: "Sistema",
+};
+
+const VIEWS: Record<View, string> = { active: "ativos", resolved: "resolvidos", all: "todos" };
+
+function when(ts: number | null): string {
+  return ts ? new Date(ts * 1000).toLocaleString("pt-BR") : "—";
+}
+
+function ago(ts: number): string {
+  const s = Date.now() / 1000 - ts;
+  return s < 60 ? "agora" : `há ${duration(s)}`;
+}
+
+function errorText(e: unknown): string {
+  return e instanceof ApiError ? e.message : "Falha ao falar com a API.";
+}
+
+type Props = { summary: AlertSummary | null; isAdmin: boolean };
+
+export function Alerts({ summary, isAdmin }: Props) {
+  const [view, setView] = useState<View>("active");
+  const [category, setCategory] = useState<AlertCategory | "">("");
+  const [list, setList] = useState<Alert[] | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [rules, setRules] = useState<AlertRule[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    const q = new URLSearchParams({ state: view, limit: "200" });
+    if (category) q.set("category", category);
+    api
+      .get<Alert[]>(`/api/alerts?${q}`)
+      .then((l) => {
+        setList(l);
+        setError(null);
+      })
+      .catch((e) => setError(errorText(e)));
+  }, [view, category]);
+
+  // recarrega quando o resumo muda (WebSocket) e a cada 30 s
+  useEffect(() => {
+    load();
+    const id = window.setInterval(load, 30_000);
+    return () => window.clearInterval(id);
+  }, [load, summary]);
+
+  useEffect(() => {
+    api.get<AlertRule[]>("/api/alerts/rules").then(setRules).catch(() => setRules([]));
+  }, []);
+
+  const sorted = useMemo(
+    () =>
+      [...(list ?? [])].sort(
+        (a, b) =>
+          Number(a.state === "resolved") - Number(b.state === "resolved") ||
+          SEVERITY[a.severity].rank - SEVERITY[b.severity].rank ||
+          b.last_seen_at - a.last_seen_at,
+      ),
+    [list],
+  );
+
+  const sev = summary?.by_severity ?? {};
+
+  return (
+    <div className="space-y-4">
+      <header className="glass flex flex-wrap items-end justify-between gap-x-6 gap-y-2 p-4 sm:p-5">
+        <div>
+          <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Alertas</h1>
+          <p className="mt-1 font-mono text-xs text-ink-3">regras com janela e histerese · avaliadas a cada 10 s</p>
+        </div>
+        <dl className="tnum grid grid-cols-4 gap-x-6 font-mono text-xs">
+          {(["critical", "high", "warning", "info"] as AlertSeverity[]).map((s) => (
+            <div key={s}>
+              <dt className="text-ink-3">{s}</dt>
+              <dd className={sev[s] ? SEVERITY[s].tone.split(" ")[0] : ""}>{summary ? (sev[s] ?? 0) : "—"}</dd>
+            </div>
+          ))}
+        </dl>
+      </header>
+
+      <Panel
+        title="Alertas"
+        aside={
+          <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+            {(Object.keys(VIEWS) as View[]).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={v === view}
+                onClick={() => setView(v)}
+                className={`rounded-md px-2 py-1 ${v === view ? "bg-koi/20 text-ink" : "text-ink-3 hover:text-ink"}`}
+              >
+                {VIEWS[v]}
+              </button>
+            ))}
+            <label className="sr-only" htmlFor="alert-category">
+              Categoria
+            </label>
+            <select
+              id="alert-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as AlertCategory | "")}
+              className="rounded-md border border-rim bg-white/5 px-2 py-1 text-ink"
+            >
+              <option value="" className="bg-glass-strong">
+                todas as categorias
+              </option>
+              {(Object.keys(CATEGORY) as AlertCategory[]).map((c) => (
+                <option key={c} value={c} className="bg-glass-strong">
+                  {CATEGORY[c]}
+                </option>
+              ))}
+            </select>
+          </div>
+        }
+      >
+        {error && <p className="text-sm text-crit">{error}</p>}
+        {!list ? (
+          <p className="py-6 text-center text-sm text-ink-3">Carregando…</p>
+        ) : sorted.length === 0 ? (
+          <p className="py-6 text-center text-sm text-ink-3">
+            {view === "active" ? "Nenhum alerta ativo. Tudo dentro dos limites." : "Nenhum alerta neste filtro."}
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {sorted.map((a) => (
+              <li key={a.id}>
+                <button
+                  type="button"
+                  onClick={() => setSelected(a.id === selected ? null : a.id)}
+                  aria-expanded={a.id === selected}
+                  className={`flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg border p-3 text-left font-mono text-xs hover:bg-white/5 ${
+                    SEVERITY[a.severity].tone
+                  } ${a.state === "resolved" ? "opacity-60" : ""} ${a.id === selected ? "bg-koi/10" : ""}`}
+                >
+                  <span className="uppercase">{a.severity}</span>
+                  <span className="text-sm text-ink">{a.title}</span>
+                  <span className="text-ink-2">{a.asset}</span>
+                  <span className={STATE[a.state].tone}>{STATE[a.state].text}</span>
+                  <span className="ml-auto text-ink-3">
+                    {CATEGORY[a.category]} · {ago(a.last_seen_at)}
+                    {a.occurrences > 1 ? ` · ${a.occurrences}×` : ""}
+                  </span>
+                  <span className="w-full text-ink-2">{a.description}</span>
+                </button>
+                {a.id === selected && <AlertDetailPanel id={a.id} isAdmin={isAdmin} onChange={load} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+
+      <Panel title="Regras e limites" aside={<span className="font-mono text-xs text-ink-3">somente leitura nesta versão</span>}>
+        {!rules ? (
+          <p className="text-sm text-ink-3">Carregando…</p>
+        ) : (
+          <div className="-mx-1 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left font-mono text-xs">
+              <thead className="text-ink-3">
+                <tr>
+                  <th className="px-1 pb-2 font-normal">regra</th>
+                  <th className="px-1 pb-2 font-normal">categoria</th>
+                  <th className="px-1 pb-2 font-normal">severidade</th>
+                  <th className="px-1 pb-2 font-normal">dispara / fecha</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rules.map((r) => (
+                  <tr key={r.id} className="border-t border-rim">
+                    <td className="px-1 py-1.5 text-ink">{r.title}</td>
+                    <td className="px-1 py-1.5 text-ink-2">{CATEGORY[r.category]}</td>
+                    <td className={`px-1 py-1.5 ${SEVERITY[r.severity].tone.split(" ")[0]}`}>{r.severity}</td>
+                    <td className="px-1 py-1.5 text-ink-2">{r.limits}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function AlertDetailPanel({ id, isAdmin, onChange }: { id: number; isAdmin: boolean; onChange: () => void }) {
+  const [detail, setDetail] = useState<AlertDetail | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.get<AlertDetail>(`/api/alerts/${id}`).then(setDetail).catch((e) => setError(errorText(e)));
+  }, [id]);
+
+  const act = (action: "ack" | "resolve") => {
+    setBusy(true);
+    setError(null);
+    api
+      .post<AlertDetail>(`/api/alerts/${id}/${action}`, { note: note.trim() || null })
+      .then((d) => {
+        setDetail(d);
+        setNote("");
+        onChange();
+      })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setBusy(false));
+  };
+
+  if (!detail) return <p className="p-3 text-sm text-ink-3">{error ?? "Carregando…"}</p>;
+
+  return (
+    <div className="mt-1 space-y-3 rounded-lg border border-rim p-3 font-mono text-xs">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+        <div>
+          <dt className="text-ink-3">aberto em</dt>
+          <dd>{when(detail.opened_at)}</dd>
+        </div>
+        <div>
+          <dt className="text-ink-3">visto por último</dt>
+          <dd>{when(detail.last_seen_at)}</dd>
+        </div>
+        <div>
+          <dt className="text-ink-3">regra</dt>
+          <dd>{detail.rule}</dd>
+        </div>
+        <div>
+          <dt className="text-ink-3">condição agora</dt>
+          <dd className={detail.condition_active ? "text-crit" : "text-ok"}>{detail.condition_active ? "ativa" : "normal"}</dd>
+        </div>
+      </dl>
+
+      <div>
+        <h3 className="mb-1 text-[11px] uppercase tracking-[0.18em] text-ink-3">Evidências</h3>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
+          {Object.entries(detail.evidence).map(([k, v]) => (
+            <div key={k}>
+              <dt className="text-ink-3">{k}</dt>
+              <dd className="break-all">{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      <div>
+        <h3 className="mb-1 text-[11px] uppercase tracking-[0.18em] text-ink-3">Histórico de tratamento</h3>
+        <ol className="space-y-1">
+          {detail.transitions.map((t, i) => (
+            <li key={i} className="flex flex-wrap gap-x-3">
+              <span className="text-ink-3">{when(t.ts)}</span>
+              <span>{t.actor}</span>
+              <span className="text-ink-2">
+                {t.from_state ? `${STATE[t.from_state].text} → ` : ""}
+                <span className={STATE[t.to_state].tone}>{STATE[t.to_state].text}</span>
+              </span>
+              {t.note && <span className="text-ink-2">“{t.note}”</span>}
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      {isAdmin && detail.state !== "resolved" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="sr-only" htmlFor={`note-${id}`}>
+            Nota
+          </label>
+          <input
+            id={`note-${id}`}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={200}
+            placeholder="nota (opcional)"
+            className="min-w-48 flex-1 rounded-md border border-rim bg-white/5 px-2 py-1 text-ink placeholder:text-ink-3"
+          />
+          {detail.state === "open" && (
+            <button type="button" disabled={busy} onClick={() => act("ack")} className="rounded-md bg-warn/20 px-2 py-1 text-ink hover:bg-warn/30 disabled:opacity-50">
+              reconhecer
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy || detail.condition_active}
+            title={detail.condition_active ? "a condição ainda está ativa: reconheça em vez de resolver" : undefined}
+            onClick={() => act("resolve")}
+            className="rounded-md bg-ok/20 px-2 py-1 text-ink hover:bg-ok/30 disabled:opacity-50"
+          >
+            resolver
+          </button>
+        </div>
+      )}
+      {error && <p className="text-crit">{error}</p>}
+    </div>
+  );
+}

@@ -66,7 +66,8 @@ export type WsMessage =
   | { type: "agent_status"; ok: false; error: string }
   | { type: "docker"; data: DockerSnapshot }
   | { type: "processes"; data: ProcSnapshot }
-  | { type: "services"; data: SvcSnapshot };
+  | { type: "services"; data: SvcSnapshot }
+  | { type: "alerts"; data: AlertSummary };
 
 export type DockerStats = {
   cpu_percent: number;
@@ -209,3 +210,34 @@ export type SvcEvent = { id: number; ts: number; unit: string; kind: string; det
 export type JournalEntry = { ts: number | null; priority: number | null; pid: number | null; ident: string | null; text: string };
 
 export type JournalLogs = { unit: string; lines: number; since_seconds: number; truncated: boolean; entries: JournalEntry[] };
+
+export type AlertSeverity = "info" | "warning" | "high" | "critical";
+export type AlertState = "open" | "acknowledged" | "resolved";
+export type AlertCategory = "infrastructure" | "docker" | "services" | "security" | "hermes" | "system";
+
+export type AlertSummary = { active: number; by_severity: Record<string, number>; by_category: Record<string, number> };
+
+export type Alert = {
+  id: number;
+  rule: string;
+  category: AlertCategory;
+  severity: AlertSeverity;
+  asset: string;
+  title: string;
+  description: string;
+  state: AlertState;
+  occurrences: number;
+  opened_at: number;
+  last_seen_at: number;
+  acknowledged_at: number | null;
+  acknowledged_by: string | null;
+  resolved_at: number | null;
+  resolved_by: string | null;
+  evidence: Record<string, unknown>;
+};
+
+export type AlertTransition = { ts: number; actor: string; from_state: AlertState | null; to_state: AlertState; note: string | null };
+
+export type AlertDetail = Alert & { condition_active: boolean; transitions: AlertTransition[] };
+
+export type AlertRule = { id: string; category: AlertCategory; title: string; severity: AlertSeverity; fire_after: number; clear_after: number; limits: string };
