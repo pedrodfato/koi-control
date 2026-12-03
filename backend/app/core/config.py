@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     # coletas e motor de alertas em segundo plano. Os testes desligam: eles chamam poll_once/evaluate
     # direto, e pollers no loop da app disputando o pool do banco com o loop dos testes travavam o teardown.
     run_pollers: bool = True
+    # IP real pelo X-Forwarded-For (Tailscale Serve). Seguro enquanto a porta só escuta em 127.0.0.1.
+    trust_proxy_headers: bool = True
     persist_every_seconds: int = 10
     retention_days: int = 7
 

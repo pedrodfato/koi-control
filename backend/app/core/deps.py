@@ -1,11 +1,13 @@
 """Dependências de autenticação/autorização compartilhadas por HTTP e WebSocket."""
 
+import ipaddress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.security import decode_token
 from app.database.models import AuthSession, User
 from app.database.session import get_db
@@ -74,4 +76,16 @@ def require_role(min_role: str):
 
 
 def client_ip(request: Request) -> str | None:
-    return request.client.host if request.client else None
+    """IP de quem fez o pedido. Atrás do Tailscale Serve o socket mostra só o gateway do
+    Docker; o IP real vem no primeiro item do X-Forwarded-For. Confiável porque a porta só
+    escuta em 127.0.0.1 (quem manda o cabeçalho já está na VPS). Valor inválido é ignorado."""
+    peer = request.client.host if request.client else None
+    if not get_settings().trust_proxy_headers:
+        return peer
+    first = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
+    if not first or len(first) > 45:
+        return peer
+    try:
+        return str(ipaddress.ip_address(first))
+    except ValueError:
+        return peer
