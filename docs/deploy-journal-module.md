@@ -1,6 +1,8 @@
 # Deploy do leitor do journal (Fase 3) — sobre a instalação existente
 
-> **Status: aprovado em 2026-12-02, em execução.**
+> **Status: executado em 2026-12-03** (J0–J8, sudoers temporário removido no fim). API na imagem
+> `e3f64170` (anterior `0bd3dd11` em `previous-image-id`); nova linha de base `00c-antes-journal.txt`;
+> `systemd-analyze security` do leitor: 1.0 OK. `src.pre-journal` (em /opt e no home) aguarda aprovação.
 
 ## O que muda no servidor
 
