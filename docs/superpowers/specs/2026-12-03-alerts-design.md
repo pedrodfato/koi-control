@@ -1,6 +1,6 @@
 # Fase 4a — Motor de alertas, central de alertas e regras de infraestrutura
 
-Status: aprovado em 2026-12-03. A Fase 4b (Activity Log, `security_events`, limites editáveis) vem depois.
+Status: aprovado e em produção desde 2026-12-03 (API f1735303; sem mudança no host). A Fase 4b (Activity Log, `security_events`, limites editáveis) vem depois.
 
 ## Objetivo
 
