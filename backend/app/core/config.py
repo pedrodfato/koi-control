@@ -60,6 +60,10 @@ class Settings(BaseSettings):
         "tailscaled.service", "koi-agent.service", "koi-docker-reader.service",
     ]
 
+    # alertas: container do Hermes (regra própria) e containers fora da regra "container crítico parado"
+    hermes_container: str = "hermes"
+    alert_container_exclude: Annotated[list[str], NoDecode] = []
+
     frontend_dist: Path | None = None
 
     @model_validator(mode="after")
@@ -83,6 +87,13 @@ class Settings(BaseSettings):
             bad = [u for u in value if not isinstance(u, str) or not re.match(SERVICE_UNIT_PATTERN, u)]
             if bad:
                 raise ValueError(f"nome de unit inválido em KOI_SERVICES_HIGHLIGHT: {bad}")
+        return value
+
+    @field_validator("alert_container_exclude", mode="before")
+    @classmethod
+    def _split_names(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
         return value
 
     @field_validator("allowed_origins", mode="before")

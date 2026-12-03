@@ -44,6 +44,7 @@ class ContainerOut(_Out):
     health: str = "-"
     started_at: str | None = None
     restart_count: int = 0
+    restart_policy: str | None = None
     ports: list[PortOut] = []
     networks: list[str] = []
     compose_project: str | None = None
@@ -56,7 +57,6 @@ class ContainerDetailOut(ContainerOut):
     created: str | None = None
     finished_at: str | None = None
     exit_code: int | None = None
-    restart_policy: str | None = None
     health_failing_streak: int | None = None
     mounts: list[MountOut] = []
     limits: dict[str, int | None] = {}

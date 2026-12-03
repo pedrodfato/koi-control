@@ -114,3 +114,44 @@ class ServiceEvent(Base):
     # failed | recovered | restarted | stopped | started
     kind: Mapped[str] = mapped_column(String(16))
     detail: Mapped[str | None] = mapped_column(String(256), nullable=True)
+
+
+class Alert(Base):
+    """Alerta com estado. No máximo um ativo (open/acknowledged) por dedup_key = regra:ativo."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (Index("ix_alerts_key_state", "dedup_key", "state"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    dedup_key: Mapped[str] = mapped_column(String(320))
+    rule: Mapped[str] = mapped_column(String(64))
+    # infrastructure | docker | services | security | hermes | system
+    category: Mapped[str] = mapped_column(String(16), index=True)
+    severity: Mapped[str] = mapped_column(String(16))  # info | warning | high | critical
+    asset: Mapped[str] = mapped_column(String(256))
+    title: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(String(512))
+    state: Mapped[str] = mapped_column(String(16), index=True)  # open | acknowledged | resolved
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON pequeno, montado pela API
+    occurrences: Mapped[int] = mapped_column(Integer, default=1)
+    opened_at: Mapped[int] = mapped_column(Integer)
+    last_seen_at: Mapped[int] = mapped_column(Integer)
+    acknowledged_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    resolved_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_notified_at: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Fase 7 (Telegram)
+
+
+class AlertTransition(Base):
+    """Histórico de tratamento de um alerta: quem mudou o estado, quando e por quê."""
+
+    __tablename__ = "alert_transitions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"), index=True)
+    ts: Mapped[int] = mapped_column(Integer)
+    actor: Mapped[str] = mapped_column(String(32))  # "sistema" ou o usuário
+    from_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    to_state: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(String(256), nullable=True)
