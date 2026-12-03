@@ -316,3 +316,45 @@ export type FirewallOverview = {
   top_ports: { proto: string; dport: number | null; blocks: number; sources: number }[];
   hourly: { t: number; blocks: number }[];
 };
+
+export type HermesEvent = {
+  ts: number;
+  kind: string;
+  platform: string | null;
+  chars: number | null;
+  api_calls: number | null;
+  duration: number | null;
+  model: string | null;
+  provider: string | null;
+  count: number | null;
+  detail: string | null;
+};
+
+export type HermesOverview = {
+  status: { available: boolean; error: string | null; last_poll: number | null; unknown: number; files: Record<string, boolean> };
+  container: {
+    name: string;
+    running: boolean;
+    state: string | null;
+    health: string | null;
+    started_at: string | null;
+    restart_count: number;
+    stats: { cpu_percent: number; mem_used: number; mem_limit: number } | null;
+  } | null;
+  gateway: { state: "running" | "starting" | "stopped" | "unknown"; since: number | null; platforms: number | null };
+  telegram: { last_ok: number | null; last_error: number | null; degraded: boolean };
+  model: string | null;
+  provider: string | null;
+  last_activity: number | null;
+  activity_24h: {
+    received: number;
+    responses: number;
+    provider_errors: number;
+    agent_errors: number;
+    telegram_errors: number;
+    avg_response_seconds: number | null;
+  };
+  hourly: { t: number; received: number; responses: number; errors: number }[];
+  restarts: { ts: number }[];
+  timeline: HermesEvent[];
+};

@@ -7,6 +7,7 @@ import { Docker } from "./pages/Docker";
 import { Overview } from "./pages/Overview";
 import { Activity } from "./pages/Activity";
 import { Alerts } from "./pages/Alerts";
+import { Hermes } from "./pages/Hermes";
 import { Processes } from "./pages/Processes";
 import { Security } from "./pages/Security";
 import { Services } from "./pages/Services";
@@ -68,6 +69,8 @@ function Cockpit() {
           <Security isAdmin={me.role === "admin"} />
         ) : page === "activity" ? (
           <Activity isAdmin={me.role === "admin"} />
+        ) : page === "hermes" ? (
+          <Hermes />
         ) : (
           <Upcoming page={page} />
         )}
