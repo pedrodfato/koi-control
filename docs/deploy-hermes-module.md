@@ -1,6 +1,9 @@
 # Deploy do leitor do Hermes (Fase 6) — sobre a instalação existente
 
-> **Status: aprovado em 2026-12-03, em execução.**
+> **Status: executado em 2026-12-03** (H0–H8, sudoers removido no fim). API `4fe3de3f` (anterior `90e0cd5f`);
+> `systemd-analyze security` do leitor: 1.0 OK; isolamento provado (logs legíveis; `.env`/`config.yaml` negados;
+> bind só leitura). Logs reais: 0 linhas não reconhecidas após o ajuste do aviso de reconexão do Telegram.
+> `src.pre-hermes` (/opt e home) aguarda aprovação.
 
 ## O que muda no servidor
 
