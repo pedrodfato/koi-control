@@ -1,7 +1,9 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
+from koi_shared.validators import SERVICE_UNIT_PATTERN
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
@@ -52,6 +54,12 @@ class Settings(BaseSettings):
     persist_every_seconds: int = 10
     retention_days: int = 7
 
+    # serviços em destaque na tela Serviços; geram eventos de parada/início (KOI_SERVICES_HIGHLIGHT=a.service,b.socket)
+    services_highlight: Annotated[list[str], NoDecode] = [
+        "docker.service", "docker.socket", "containerd.service", "ssh.service", "ssh.socket",
+        "tailscaled.service", "koi-agent.service", "koi-docker-reader.service",
+    ]
+
     frontend_dist: Path | None = None
 
     @model_validator(mode="after")
@@ -65,6 +73,17 @@ class Settings(BaseSettings):
         if self.secret_key is None or len(self.secret_key.get_secret_value()) < MIN_SECRET_LEN:
             raise ValueError(f"o segredo precisa ter pelo menos {MIN_SECRET_LEN} caracteres")
         return self
+
+    @field_validator("services_highlight", mode="before")
+    @classmethod
+    def _split_units(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = [part.strip() for part in value.split(",") if part.strip()]
+        if isinstance(value, list):
+            bad = [u for u in value if not isinstance(u, str) or not re.match(SERVICE_UNIT_PATTERN, u)]
+            if bad:
+                raise ValueError(f"nome de unit inválido em KOI_SERVICES_HIGHLIGHT: {bad}")
+        return value
 
     @field_validator("allowed_origins", mode="before")
     @classmethod

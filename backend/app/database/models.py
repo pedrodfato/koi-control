@@ -100,3 +100,17 @@ class ProcessSample(Base):
     cpu: Mapped[float] = mapped_column(Float)  # soma dos processos do grupo; 100 = um núcleo
     mem_rss: Mapped[float] = mapped_column(Float)
     count: Mapped[int] = mapped_column(Integer)
+
+
+class ServiceEvent(Base):
+    """Transição de estado de um serviço systemd, detectada pela API entre duas leituras."""
+
+    __tablename__ = "service_events"
+    __table_args__ = (Index("ix_service_events_unit_ts", "unit", "ts"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[int] = mapped_column(Integer, index=True)  # epoch em segundos
+    unit: Mapped[str] = mapped_column(String(256))
+    # failed | recovered | restarted | stopped | started
+    kind: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str | None] = mapped_column(String(256), nullable=True)

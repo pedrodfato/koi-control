@@ -18,6 +18,9 @@ SystemdUnit = Annotated[
     ),
 ]
 
+# serviços e sockets do módulo Services (agent valida a saída do systemctl, API valida a entrada)
+SERVICE_UNIT_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:_.@-]{0,200}\.(service|socket)$"
+
 # id curto/longo do Docker ou nome de container (regra do próprio Docker)
 ContainerRef = Annotated[
     str,

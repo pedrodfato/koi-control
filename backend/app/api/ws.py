@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.core.deps import ACCESS_COOKIE, principal_from_token
 from app.core.middleware import origin_allowed
 from app.database.session import sessionmaker
-from app.services import docker_metrics, process_metrics
+from app.services import docker_metrics, process_metrics, service_metrics
 from app.services.metrics import hub
 
 router = APIRouter()
@@ -44,6 +44,7 @@ async def metrics_ws(ws: WebSocket) -> None:
             await ws.send_json({"type": "agent_status", "ok": False, "error": hub.agent_error})
         await ws.send_json({"type": "docker", "data": docker_metrics.docker_state.snapshot()})
         await ws.send_json({"type": "processes", "data": process_metrics.process_state.snapshot()})
+        await ws.send_json({"type": "services", "data": service_metrics.service_state.snapshot()})
         while True:
             await ws.send_json(await queue.get())
 

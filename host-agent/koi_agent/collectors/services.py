@@ -12,6 +12,8 @@ import subprocess
 import time
 from collections.abc import Callable
 
+from koi_shared.validators import SERVICE_UNIT_PATTERN
+
 from koi_agent.collectors.processes import clean_text
 from koi_agent.operations.registry import OpError
 
@@ -33,7 +35,7 @@ SHOW_ARGV = [SYSTEMCTL, "show", "--all", "--timestamp=unix", "--no-pager", "-p",
 FILES_ARGV = [SYSTEMCTL, "list-unit-files", "--type=service", "--no-pager", "-o", "json"]
 _ENV = {"LANG": "C", "LC_ALL": "C", "SYSTEMD_COLORS": "0", "SYSTEMD_PAGER": ""}
 
-UNIT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:_.@-]{0,200}\.(service|socket)$")
+UNIT_RE = re.compile(SERVICE_UNIT_PATTERN)
 _EXIT_CODES = {"1": "exited", "2": "killed", "3": "dumped"}
 
 
