@@ -234,3 +234,22 @@ class UfwBlockMinute(Base):
     proto: Mapped[str] = mapped_column(String(8), primary_key=True)
     dport: Mapped[int] = mapped_column(Integer, primary_key=True)
     count: Mapped[int] = mapped_column(Integer)
+
+
+class HermesEvent(Base):
+    """Evento do Hermes já classificado pelo leitor: só tipo e números/nomes técnicos, nunca conteúdo."""
+
+    __tablename__ = "hermes_events"
+    __table_args__ = (UniqueConstraint("ts", "kind", name="uq_hermes_events"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[float] = mapped_column(Float, index=True)
+    kind: Mapped[str] = mapped_column(String(24), index=True)
+    platform: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    chars: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    api_calls: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration: Mapped[float | None] = mapped_column(Float, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    detail: Mapped[str | None] = mapped_column(String(64), nullable=True)

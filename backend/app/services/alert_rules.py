@@ -37,6 +37,8 @@ DEFAULTS: dict[str, dict] = {
     "ssh_new_ip_login": {"enabled": True, "window": 900},
     # desligada por padrão: VPS pública recebe varredura o tempo todo e a central viraria ruído
     "port_scan": {"enabled": False, "threshold": 20, "window": 600},
+    "hermes_provider_errors": {"enabled": True, "threshold": 5, "window": 900},
+    "hermes_telegram_errors": {"enabled": True, "threshold": 3, "window": 600},
 }
 
 # faixas aceitas por campo (inclusive)
@@ -86,6 +88,8 @@ class Context:
     ssh: dict | None = None
     # UFW: {origem: {"ports": portas distintas, "blocks": total}} na janela de port_scan; None = fora/desligada
     ufw: dict | None = None
+    # Hermes: {"provider_errors": n, "telegram_errors": n} nas janelas das regras; None = coletor fora
+    hermes: dict | None = None
 
 
 @dataclass
@@ -312,6 +316,24 @@ def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | 
                              "window_seconds": scan["window"]})
                 for src, d in ctx.ufw.items()]
 
+    hp, ht = cfg["hermes_provider_errors"], cfg["hermes_telegram_errors"]
+
+    def hermes_provider(ctx: Context) -> list[Observation] | None:
+        if ctx.hermes is None:
+            return None
+        n = ctx.hermes.get("provider_errors", 0)
+        return [Observation(hermes_container, n >= hp["threshold"], n == 0, "warning",
+                            f"{n} falha(s) do provedor de IA (limite de uso ou erro de API) em {_dur(hp['window'])}",
+                            {"provider_errors": n, "window_seconds": hp["window"]})]
+
+    def hermes_telegram(ctx: Context) -> list[Observation] | None:
+        if ctx.hermes is None:
+            return None
+        n = ctx.hermes.get("telegram_errors", 0)
+        return [Observation(hermes_container, n >= ht["threshold"], n == 0, "warning",
+                            f"{n} falha(s) de conexão do Hermes com o Telegram em {_dur(ht['window'])}",
+                            {"telegram_errors": n, "window_seconds": ht["window"]})]
+
     return [
         _threshold_rule("cpu_high", "CPU alta", "warning", cfg["cpu_high"], "host",
                         lambda s: _pct(s.get("cpu", {}).get("percent")), "CPU"),
@@ -342,6 +364,10 @@ def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | 
         simple("ssh_new_ip_login", "security", "Login SSH de IP novo", "warning", 0,
                f"login aceito de IP sem login em 30 dias; alerta dura {_dur(new['window'])}", ssh_new_ip,
                security={"source": "ssh", "type": "ssh_new_ip_login"}),
+        simple("hermes_provider_errors", "hermes", "Hermes com falhas do provedor", "warning", 0,
+               f"≥ {hp['threshold']} limites de uso ou erros de API em {_dur(hp['window'])}", hermes_provider),
+        simple("hermes_telegram_errors", "hermes", "Hermes com falhas no Telegram", "warning", 0,
+               f"≥ {ht['threshold']} falhas de conexão com o Telegram em {_dur(ht['window'])}", hermes_telegram),
         simple("port_scan", "security", "Varredura de portas", "warning", 0,
                f"≥ {scan['threshold']} portas distintas bloqueadas da mesma origem em {_dur(scan['window'])}",
                port_scan, security={"source": "ufw", "type": "port_scan"}),

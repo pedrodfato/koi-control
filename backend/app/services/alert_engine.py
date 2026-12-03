@@ -24,6 +24,7 @@ from app.database.models import (
     AuditLog,
     SecurityEvent,
     SecurityEventTransition,
+    HermesEvent,
     SshEvent,
     UfwBlockMinute,
 )
@@ -169,6 +170,20 @@ class AlertEngine:
                        func.sum(UfwBlockMinute.count))
                 .where(UfwBlockMinute.minute >= since).group_by(UfwBlockMinute.src))).all()
         return {src: {"ports": int(ports or 0), "blocks": int(blocks or 0)} for src, ports, blocks in rows}
+
+    async def load_hermes(self, now: float) -> dict | None:
+        """Falhas do provedor e do Telegram nas janelas das regras hermes_*."""
+        rp, rt = self.rules.get("hermes_provider_errors"), self.rules.get("hermes_telegram_errors")
+        if not any(r and r.enabled for r in (rp, rt)):
+            return None
+        wp = rp.params["window"] if rp else 900
+        wt = rt.params["window"] if rt else 600
+        async with sessionmaker()() as db:
+            provider = (await db.execute(select(func.count()).where(
+                HermesEvent.kind.in_(("provider_rate_limit", "provider_error")), HermesEvent.ts >= now - wp))).scalar()
+            telegram = (await db.execute(select(func.count()).where(
+                HermesEvent.kind == "telegram_error", HermesEvent.ts >= now - wt))).scalar()
+        return {"provider_errors": int(provider or 0), "telegram_errors": int(telegram or 0)}
 
     async def evaluate(self, ctx: Context) -> None:
         now = int(ctx.now)
@@ -355,6 +370,9 @@ async def poll_forever() -> None:
             from app.services.ufw_metrics import ufw_state
 
             ctx.ufw = await engine.load_ufw(now) if ufw_state.available else None
+            from app.services.hermes_metrics import hermes_state
+
+            ctx.hermes = await engine.load_hermes(now) if hermes_state.available else None
             await engine.evaluate(ctx)
             if await engine.refresh_summary():
                 hub.publish({"type": "alerts", "data": engine.cached_summary})
