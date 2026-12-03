@@ -174,3 +174,12 @@ def test_compromised_hermes_reader_is_contained(tmp_path):
         with pytest.raises(OpError) as exc:
             ReaderForwarder(fake.path, timeout=3, prefix="hermes", label="leitor do Hermes").call("hermes.events", {})
     assert exc.value.code == "hermes_bad_response"
+
+
+@pytest.mark.parametrize("msg", [
+    "[Telegram] Telegram polling error, will reconnect: Bad Gateway",
+    "[Telegram] Telegram network error (attempt 2), reconnecting in 10s. Error: Timed out",
+])
+def test_telegram_reconnect_warnings_are_telegram_errors(msg):
+    p = parse_line(L(msg, level="WARNING", logger="hermes_plugins.platforms__telegram.adapter"))
+    assert classify(p, "gateway")["kind"] == "telegram_error" and logs.is_unknown(p, "gateway") is False

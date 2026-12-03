@@ -74,7 +74,8 @@ def _gateway(p: dict) -> dict | None:
                       duration=float(dur.group(1)) if dur else None)
     if lvl == "WARNING" and msg.startswith("Shutdown"):
         return _event(p, "gateway_shutdown")
-    if "[Telegram]" in msg and "fail" in msg.lower():
+    # "... failed: ..." (endpoint) e "polling error, reconnecting in Ns" (adapter)
+    if "[Telegram]" in msg and ("fail" in msg.lower() or "error" in msg.lower()):
         return _event(p, "telegram_error", platform="telegram")
     if lvl in ("ERROR", "CRITICAL"):
         return _event(p, "agent_error", detail=_ok(_LOGGER, p["logger"]))
