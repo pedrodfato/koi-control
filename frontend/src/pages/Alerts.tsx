@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Panel } from "../components/Panel";
 import { api, ApiError } from "../services/api";
 import { duration } from "../services/format";
-import type { Alert, AlertCategory, AlertDetail, AlertRule, AlertSeverity, AlertState, AlertSummary } from "../services/types";
+import type { Alert, AlertCategory, AlertDetail, AlertRule, AlertSeverity, AlertState, AlertSummary, NotifyPolicy, NotifyState } from "../services/types";
 
 type View = "active" | "resolved" | "all";
 
@@ -177,6 +177,8 @@ export function Alerts({ summary, isAdmin }: Props) {
           </ul>
         )}
       </Panel>
+
+      {isAdmin && <Notifications />}
 
       <Panel
         title="Regras e limites"
@@ -420,5 +422,150 @@ function RuleRow({ rule, isAdmin, onSaved }: { rule: AlertRule; isAdmin: boolean
         </tr>
       )}
     </>
+  );
+}
+
+const KIND_LABEL: Record<string, string> = { open: "aberto", reopen: "reaberto", resolved: "resolvido", test: "teste" };
+const SEND_STATUS: Record<string, { text: string; tone: string }> = {
+  sent: { text: "enviada", tone: "text-ok" },
+  pending: { text: "na fila", tone: "text-warn" },
+  failed: { text: "falhou", tone: "text-crit" },
+};
+
+function Notifications() {
+  const [state, setState] = useState<NotifyState | null>(null);
+  const [draft, setDraft] = useState<NotifyPolicy | null>(null);
+  const [msg, setMsg] = useState<{ text: string; tone: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api
+      .get<NotifyState>("/api/notifications")
+      .then((s) => {
+        setState(s);
+        setDraft((d) => d ?? s.policy);
+      })
+      .catch((e) => setMsg({ text: errorText(e), tone: "text-crit" }));
+  }, []);
+
+  useEffect(() => {
+    load();
+    const id = window.setInterval(load, 15_000);
+    return () => window.clearInterval(id);
+  }, [load]);
+
+  if (!state || !draft) return null;
+  const changed = Object.fromEntries(
+    Object.entries(draft).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(state.policy[k as keyof NotifyPolicy])),
+  );
+
+  const save = () => {
+    setBusy(true);
+    api
+      .put<NotifyPolicy>("/api/notifications/policy", changed)
+      .then((p) => {
+        setDraft(p);
+        setMsg({ text: "política salva", tone: "text-ok" });
+        load();
+      })
+      .catch((e) => setMsg({ text: errorText(e), tone: "text-crit" }))
+      .finally(() => setBusy(false));
+  };
+
+  const test = () => {
+    setBusy(true);
+    api
+      .post<{ id: number }>("/api/notifications/test")
+      .then(() => {
+        setMsg({ text: "mensagem de teste na fila; chega em alguns segundos", tone: "text-ok" });
+        window.setTimeout(load, 6000);
+      })
+      .catch((e) => setMsg({ text: errorText(e), tone: "text-crit" }))
+      .finally(() => setBusy(false));
+  };
+
+  const toggleCategory = (c: AlertCategory) => {
+    const has = draft.categories.includes(c);
+    setDraft({ ...draft, categories: has ? draft.categories.filter((x) => x !== c) : [...draft.categories, c] });
+  };
+
+  return (
+    <Panel
+      title="Notificações · Telegram"
+      aside={
+        <span className={`font-mono text-xs ${state.configured ? "text-ok" : "text-warn"}`}>
+          {state.configured ? `bot configurado · chat ${state.chat}` : "bot não configurado (token e chat_id no servidor)"}
+        </span>
+      }
+    >
+      <div className="flex flex-wrap items-end gap-4 font-mono text-xs">
+        <label className="flex items-center gap-2 text-ink-2">
+          <input type="checkbox" checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />
+          enviar alertas
+        </label>
+        <label className="flex flex-col gap-1 text-ink-3">
+          severidade mínima
+          <select
+            value={draft.min_severity}
+            onChange={(e) => setDraft({ ...draft, min_severity: e.target.value as AlertSeverity })}
+            className="rounded-md border border-rim bg-white/5 px-2 py-1 text-ink"
+          >
+            {(["critical", "high", "warning", "info"] as AlertSeverity[]).map((s) => (
+              <option key={s} value={s} className="bg-glass-strong">
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-ink-2">
+          <input type="checkbox" checked={draft.notify_resolved} onChange={(e) => setDraft({ ...draft, notify_resolved: e.target.checked })} />
+          avisar quando resolver
+        </label>
+        <fieldset className="flex flex-wrap gap-3">
+          <legend className="mb-1 text-ink-3">categorias</legend>
+          {(Object.keys(CATEGORY) as AlertCategory[]).map((c) => (
+            <label key={c} className="flex items-center gap-1 text-ink-2">
+              <input type="checkbox" checked={draft.categories.includes(c)} onChange={() => toggleCategory(c)} />
+              {CATEGORY[c]}
+            </label>
+          ))}
+        </fieldset>
+        <button
+          type="button"
+          disabled={busy || Object.keys(changed).length === 0 || draft.categories.length === 0}
+          onClick={save}
+          className="rounded-md bg-koi/20 px-3 py-1 text-ink hover:bg-koi/30 disabled:opacity-40"
+        >
+          salvar
+        </button>
+        <button
+          type="button"
+          disabled={busy || !state.configured}
+          onClick={test}
+          className="rounded-md bg-white/10 px-3 py-1 text-ink hover:bg-white/15 disabled:opacity-40"
+        >
+          enviar teste
+        </button>
+      </div>
+      {msg && <p className={`mt-2 font-mono text-xs ${msg.tone}`}>{msg.text}</p>}
+
+      <h3 className="mb-1 mt-4 text-[11px] uppercase tracking-[0.18em] text-ink-3">Últimas mensagens</h3>
+      {state.recent.length === 0 ? (
+        <p className="text-sm text-ink-3">Nenhuma mensagem enviada ainda.</p>
+      ) : (
+        <ol className="space-y-1 font-mono text-xs">
+          {state.recent.map((n) => (
+            <li key={n.id} className="flex flex-wrap gap-x-3">
+              <span className="text-ink-3">{when(n.created_at)}</span>
+              <span className={SEND_STATUS[n.status].tone}>{SEND_STATUS[n.status].text}</span>
+              <span className="text-ink-2">{KIND_LABEL[n.kind]}</span>
+              <span>{n.title}</span>
+              {n.attempts > 1 && <span className="text-ink-3">{n.attempts} tentativas</span>}
+              {n.last_error && <span className="text-crit">{n.last_error}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </Panel>
   );
 }

@@ -358,3 +358,22 @@ export type HermesOverview = {
   restarts: { ts: number }[];
   timeline: HermesEvent[];
 };
+
+export type NotifyPolicy = { enabled: boolean; min_severity: AlertSeverity; categories: AlertCategory[]; notify_resolved: boolean };
+
+export type NotifyState = {
+  configured: boolean;
+  chat: string | null;
+  policy: NotifyPolicy;
+  recent: {
+    id: number;
+    kind: "open" | "reopen" | "resolved" | "test";
+    severity: AlertSeverity | null;
+    title: string;
+    status: "pending" | "sent" | "failed";
+    created_at: number;
+    sent_at: number | null;
+    attempts: number;
+    last_error: string | null;
+  }[];
+};
