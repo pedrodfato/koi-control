@@ -1,6 +1,8 @@
 # Deploy do módulo Services (somente leitura) — sobre a instalação existente
 
-> **Status: aprovado em 2026-12-02, em execução.**
+> **Status: executado em 2026-12-02** (P0–P5, sudoers temporário removido no fim). API na imagem
+> `0bd3dd11`; versão anterior `b630e3f1` em `previous-image-id`; fingerprint igual a `00b-antes-docker.txt`.
+> `services.list` validado no sandbox real do agent (258 units). Cópias `src.pre-services` aguardam aprovação.
 
 ## O que muda no servidor
 
