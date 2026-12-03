@@ -68,6 +68,19 @@ def main() -> int:
                   "| campos extras:", sorted(leaked) or "nenhum")
             # sem o grupo systemd-journal o journalctl não falha: só volta vazio
             ok &= bool(entries) and not leaked
+        ssh = call("journal.ssh_events", {"since_seconds": 86400, "limit": 5000})
+        ok &= bool(ssh and ssh["ok"])
+        if ssh and ssh["ok"]:
+            r = ssh["result"]
+            kinds: dict[str, int] = {}
+            for e in r["events"]:
+                kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
+            leaked = {k for e in r["events"] for k in e} - {"ts", "kind", "user", "user_valid", "ip", "port", "method"}
+            print("ssh 24h:", kinds or "nenhum evento", "| não reconhecidas:", r["unparsed"], "| truncado:", r["truncated"],
+                  "| campos extras:", sorted(leaked) or "nenhum")
+            ok &= not leaked
+        elif ssh:
+            print("journal.ssh_events:", ssh["error"])
         for op, params in (("journal.raw", {"unit": unit}), ("shell.exec", {"cmd": "id"})):
             bad = call(op, params)
             print(f"{op}:", bad and bad["error"]["code"])

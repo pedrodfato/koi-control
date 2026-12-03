@@ -26,6 +26,10 @@ ServiceUnit = Annotated[str, StringConstraints(pattern=SERVICE_UNIT_PATTERN, max
 JournalLines = Annotated[int, Field(ge=1, le=500)]
 JournalSinceSeconds = Annotated[int, Field(ge=0, le=604_800)]
 
+# eventos de SSH: janela de 1 min a 7 dias e teto de linhas lidas do journal
+SshSinceSeconds = Annotated[int, Field(ge=60, le=604_800)]
+SshLimit = Annotated[int, Field(ge=1, le=5000)]
+
 # id curto/longo do Docker ou nome de container (regra do próprio Docker)
 ContainerRef = Annotated[
     str,
