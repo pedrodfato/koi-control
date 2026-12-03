@@ -155,8 +155,11 @@ async def ssh_overview(
         select(SshEvent.ts, SshEvent.user, SshEvent.ip, SshEvent.method)
         .where(window, SshEvent.kind == "accepted").order_by(SshEvent.ts.desc()).limit(50))).all()
     bucket = (func.cast(SshEvent.ts / 3600, Integer) * 3600).label("t")
-    hourly = (await db.execute(select(bucket, func.sum(is_fail), func.sum(is_ok)).where(window)
-                               .group_by("t").order_by("t"))).all()
+    found = {int(t): (int(f or 0), int(a or 0)) for t, f, a in
+             (await db.execute(select(bucket, func.sum(is_fail), func.sum(is_ok)).where(window).group_by("t"))).all()}
+    # toda hora do período entra, com zero se não houve nada: o gráfico não liga pontos distantes com uma reta
+    start, end = int(since // 3600) * 3600, int(time.time() // 3600) * 3600
+    hourly = [(t, *found.get(t, (0, 0))) for t in range(start, end + 1, 3600)]
     return {
         "hours": hours,
         "status": ssh_metrics.ssh_state.status(),
@@ -166,5 +169,5 @@ async def ssh_overview(
                      "users": int(u or 0), "last_ts": last} for ip, f, i, a, u, last in ips],
         "top_users": [{"user": u, "count": int(n), "valid": bool(v)} for u, n, v in users],
         "accepted": [{"ts": ts, "user": u, "ip": ip, "method": m} for ts, u, ip, m in accepted],
-        "hourly": [{"t": int(t), "failures": int(f or 0), "accepted": int(a or 0)} for t, f, a in hourly],
+        "hourly": [{"t": t, "failures": f, "accepted": a} for t, f, a in hourly],
     }

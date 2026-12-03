@@ -190,6 +190,8 @@ def test_ssh_tab_overview(client, agent):
     assert users["root"]["count"] == 5 and users["root"]["valid"] is True and users["admin"]["valid"] is False
     assert body["accepted"][0] | {"ts": 0} == {"ts": 0, "user": "pedro", "ip": "179.90.217.136", "method": "publickey"}
     assert sum(h["failures"] for h in body["hourly"]) == 8 and sum(h["accepted"] for h in body["hourly"]) == 1
+    hours = [h["t"] for h in body["hourly"]]
+    assert len(hours) in (24, 25) and all(b - a == 3600 for a, b in zip(hours, hours[1:]))  # sem buracos
     assert client.get("/api/security/ssh?hours=0").status_code == 422
     assert client.get("/api/security/ssh?hours=169").status_code == 422
     assert json.dumps(body).count("preauth") == 0  # conexões sem usuário não entram nos rankings
