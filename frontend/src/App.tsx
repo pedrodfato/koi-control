@@ -11,7 +11,7 @@ import { Hermes } from "./pages/Hermes";
 import { Processes } from "./pages/Processes";
 import { Security } from "./pages/Security";
 import { Services } from "./pages/Services";
-import { Upcoming } from "./pages/Upcoming";
+import { Terminal } from "./pages/Terminal";
 import { api } from "./services/api";
 import { AuthProvider, useAuth } from "./services/auth";
 import type { SystemInfo } from "./services/types";
@@ -72,7 +72,7 @@ function Cockpit() {
         ) : page === "hermes" ? (
           <Hermes />
         ) : (
-          <Upcoming page={page} />
+          <Terminal isAdmin={me.role === "admin"} />
         )}
       </main>
     </div>
