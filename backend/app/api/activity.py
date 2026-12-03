@@ -65,12 +65,15 @@ async def _audit(db: AsyncSession, before: float, limit: int) -> list[dict]:
         if r.detail:
             try:
                 parsed = json.loads(r.detail)
-                detail = ", ".join(f"{k}={v}" for k, v in parsed.items())[:300] if isinstance(parsed, dict) else None
+                detail = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v}"
+                                   for k, v in parsed.items())[:300] if isinstance(parsed, dict) else None
             except json.JSONDecodeError:
                 detail = None
         actor = r.actor if r.success or r.actor in known else UNKNOWN_USER
+        # em auth.* o alvo é o id da sessão: não diz nada a quem lê a linha do tempo
+        title = "koi-control" if r.action.startswith("auth.") else (r.target or r.action)
         items.append({"ts": _epoch(r.ts), "category": "audit", "source": "koi-control", "kind": r.action,
-                      "title": r.target or r.action, "detail": " · ".join(x for x in (detail, r.ip) if x) or None,
+                      "title": title, "detail": " · ".join(x for x in (detail, r.ip) if x) or None,
                       "actor": actor, "success": r.success, "ref": f"audit:{r.id}"})
     return items
 

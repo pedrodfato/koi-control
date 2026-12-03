@@ -237,3 +237,14 @@ def test_viewer_sees_only_operational_activity(client, engine):
 def test_activity_validates(client, engine, query):
     login(client)
     assert client.get(f"/api/activity?{query}").status_code == 422
+
+
+def test_activity_audit_detail_is_readable(client, engine):
+    add(AuditLog(ts=datetime.fromtimestamp(NOW - 10, UTC), actor="pedro", action="alert.rule.update", success=True,
+                 target="cpu_high", detail=json.dumps({"before": {"fire_at": 90}, "after": {"fire_at": 95}})),
+        AuditLog(ts=datetime.fromtimestamp(NOW - 9, UTC), actor="pedro", action="auth.login", success=True,
+                 target="abc123sessao", ip="100.64.0.7"))
+    login(client)
+    items = {i["kind"]: i for i in client.get(f"/api/activity?category=audit&before={NOW - 5}").json()["items"]}
+    assert items["alert.rule.update"]["detail"] == 'before={"fire_at": 90}, after={"fire_at": 95}'
+    assert items["auth.login"]["title"] == "koi-control" and "abc123sessao" not in json.dumps(items)
