@@ -35,6 +35,8 @@ DEFAULTS: dict[str, dict] = {
     "ssh_bruteforce": {"enabled": True, "threshold": 10, "window": 300},
     "ssh_invalid_users": {"enabled": True, "threshold": 5, "window": 600},
     "ssh_new_ip_login": {"enabled": True, "window": 900},
+    # desligada por padrão: VPS pública recebe varredura o tempo todo e a central viraria ruído
+    "port_scan": {"enabled": False, "threshold": 20, "window": 600},
 }
 
 # faixas aceitas por campo (inclusive)
@@ -82,6 +84,8 @@ class Context:
     auth: dict[str, dict] | None = None
     # SSH: {"by_ip": {ip: {"failures", "invalid_users"}}, "new_logins": {ip: {...}}}; None = coletor fora
     ssh: dict | None = None
+    # UFW: {origem: {"ports": portas distintas, "blocks": total}} na janela de port_scan; None = fora/desligada
+    ufw: dict | None = None
 
 
 @dataclass
@@ -297,6 +301,17 @@ def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | 
                             {"ip": ip, "user": d.get("user"), "method": d.get("method"), "ts": d.get("ts")})
                 for ip, d in ctx.ssh.get("new_logins", {}).items()]
 
+    scan = cfg["port_scan"]
+
+    def port_scan(ctx: Context) -> list[Observation] | None:
+        if ctx.ufw is None:
+            return None
+        return [Observation(src, d["ports"] >= scan["threshold"], d["ports"] == 0, "warning",
+                            f"{src} bateu em {d['ports']} porta(s) bloqueada(s) em {_dur(scan['window'])}",
+                            {"src": src, "distinct_ports": d["ports"], "blocks": d["blocks"],
+                             "window_seconds": scan["window"]})
+                for src, d in ctx.ufw.items()]
+
     return [
         _threshold_rule("cpu_high", "CPU alta", "warning", cfg["cpu_high"], "host",
                         lambda s: _pct(s.get("cpu", {}).get("percent")), "CPU"),
@@ -327,4 +342,7 @@ def build_rules(hermes_container: str = "hermes", container_exclude: set[str] | 
         simple("ssh_new_ip_login", "security", "Login SSH de IP novo", "warning", 0,
                f"login aceito de IP sem login em 30 dias; alerta dura {_dur(new['window'])}", ssh_new_ip,
                security={"source": "ssh", "type": "ssh_new_ip_login"}),
+        simple("port_scan", "security", "Varredura de portas", "warning", 0,
+               f"≥ {scan['threshold']} portas distintas bloqueadas da mesma origem em {_dur(scan['window'])}",
+               port_scan, security={"source": "ufw", "type": "port_scan"}),
     ]

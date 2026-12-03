@@ -222,3 +222,15 @@ class SshEvent(Base):
     ip: Mapped[str] = mapped_column(String(45))
     port: Mapped[int] = mapped_column(Integer)
     method: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class UfwBlockMinute(Base):
+    """Bloqueios do UFW agregados por minuto, origem, protocolo e porta (dport -1 = sem porta, ex.: ICMP)."""
+
+    __tablename__ = "ufw_blocks_minute"
+
+    minute: Mapped[int] = mapped_column(Integer, primary_key=True)  # epoch no início do minuto
+    src: Mapped[str] = mapped_column(String(45), primary_key=True)
+    proto: Mapped[str] = mapped_column(String(8), primary_key=True)
+    dport: Mapped[int] = mapped_column(Integer, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)

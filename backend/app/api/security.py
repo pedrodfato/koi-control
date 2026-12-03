@@ -13,10 +13,10 @@ from sqlalchemy import Integer, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import Principal, client_ip, require_role
-from app.database.models import Alert, AuditLog, SecurityEvent, SecurityEventTransition, SshEvent, User
+from app.database.models import Alert, AuditLog, SecurityEvent, SecurityEventTransition, SshEvent, UfwBlockMinute, User
 from app.database.session import get_db
 from app.schemas.security import SecurityEventDetailOut, SecurityEventOut, SecurityStateIn, SecurityTransitionOut
-from app.services import audit, ssh_metrics
+from app.services import audit, ssh_metrics, ufw_metrics
 from app.services.alert_engine import SECURITY_OPEN
 
 router = APIRouter(prefix="/api/security", tags=["security"])
@@ -170,4 +170,40 @@ async def ssh_overview(
         "top_users": [{"user": u, "count": int(n), "valid": bool(v)} for u, n, v in users],
         "accepted": [{"ts": ts, "user": u, "ip": ip, "method": m} for ts, u, ip, m in accepted],
         "hourly": [{"t": t, "failures": f, "accepted": a} for t, f, a in hourly],
+    }
+
+
+@router.get("/firewall")
+async def firewall_overview(
+    hours: int = Query(24, ge=1, le=168),
+    _: Principal = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    since = int(time.time() - hours * 3600) // 60 * 60
+    window = UfwBlockMinute.minute >= since
+    port = case((UfwBlockMinute.dport >= 0, UfwBlockMinute.dport))
+    blocks, sources, ports = (await db.execute(
+        select(func.sum(UfwBlockMinute.count), func.count(func.distinct(UfwBlockMinute.src)),
+               func.count(func.distinct(port))).where(window))).one()
+    top_src = (await db.execute(
+        select(UfwBlockMinute.src, func.sum(UfwBlockMinute.count), func.count(func.distinct(port)),
+               func.max(UfwBlockMinute.minute))
+        .where(window).group_by(UfwBlockMinute.src).order_by(func.sum(UfwBlockMinute.count).desc()).limit(20))).all()
+    top_ports = (await db.execute(
+        select(UfwBlockMinute.proto, UfwBlockMinute.dport, func.sum(UfwBlockMinute.count),
+               func.count(func.distinct(UfwBlockMinute.src)))
+        .where(window).group_by(UfwBlockMinute.proto, UfwBlockMinute.dport)
+        .order_by(func.sum(UfwBlockMinute.count).desc()).limit(20))).all()
+    bucket = (UfwBlockMinute.minute // 3600 * 3600).label("t")
+    found = {int(t): int(n or 0) for t, n in
+             (await db.execute(select(bucket, func.sum(UfwBlockMinute.count)).where(window).group_by("t"))).all()}
+    start, end = since // 3600 * 3600, int(time.time() // 3600) * 3600
+    return {
+        "hours": hours,
+        "status": ufw_metrics.ufw_state.status(),
+        "summary": {"blocks": int(blocks or 0), "sources": int(sources or 0), "ports": int(ports or 0)},
+        "top_sources": [{"src": s, "blocks": int(n), "ports": int(p or 0), "last": int(last)} for s, n, p, last in top_src],
+        "top_ports": [{"proto": pr, "dport": d if d >= 0 else None, "blocks": int(n), "sources": int(srcs)}
+                      for pr, d, n, srcs in top_ports],
+        "hourly": [{"t": t, "blocks": found.get(t, 0)} for t in range(start, end + 1, 3600)],
     }

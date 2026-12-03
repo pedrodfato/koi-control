@@ -15,7 +15,7 @@ from app.core.config import get_settings
 from app.core.middleware import SecurityMiddleware
 from app.core.ratelimit import limiter
 from app.database.session import dispose_db, init_db
-from app.services import alert_engine, docker_metrics, process_metrics, service_metrics, ssh_metrics
+from app.services import alert_engine, docker_metrics, process_metrics, service_metrics, ssh_metrics, ufw_metrics
 from app.services.metrics import poll_forever
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -31,6 +31,7 @@ async def lifespan(_app: FastAPI):
         asyncio.create_task(process_metrics.poll_forever()),
         asyncio.create_task(service_metrics.poll_forever()),
         asyncio.create_task(ssh_metrics.poll_forever()),
+        asyncio.create_task(ufw_metrics.poll_forever()),
         asyncio.create_task(alert_engine.poll_forever()),
     ]
     try:

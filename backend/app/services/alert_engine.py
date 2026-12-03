@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 
 from app.core.config import get_settings
 from app.database.models import (
@@ -25,6 +25,7 @@ from app.database.models import (
     SecurityEvent,
     SecurityEventTransition,
     SshEvent,
+    UfwBlockMinute,
 )
 from app.database.session import sessionmaker
 from app.services.alert_rules import Context, Observation, Rule, Tracker, build_rules
@@ -154,6 +155,20 @@ class AlertEngine:
         new_logins = {ip: {"user": user, "method": method, "ts": ts}
                       for ip, (ts, user, method) in first.items() if ts >= now - new_window}
         return {"by_ip": by_ip, "new_logins": new_logins}
+
+    async def load_ufw(self, now: float) -> dict | None:
+        """Portas distintas e bloqueios por origem na janela de port_scan (só se a regra estiver ligada)."""
+        rule = self.rules.get("port_scan")
+        if rule is None or not rule.enabled:
+            return None
+        since = int(now - rule.params["window"]) // 60 * 60
+        async with sessionmaker()() as db:
+            rows = (await db.execute(
+                select(UfwBlockMinute.src,
+                       func.count(func.distinct(case((UfwBlockMinute.dport >= 0, UfwBlockMinute.dport)))),
+                       func.sum(UfwBlockMinute.count))
+                .where(UfwBlockMinute.minute >= since).group_by(UfwBlockMinute.src))).all()
+        return {src: {"ports": int(ports or 0), "blocks": int(blocks or 0)} for src, ports, blocks in rows}
 
     async def evaluate(self, ctx: Context) -> None:
         now = int(ctx.now)
@@ -337,6 +352,9 @@ async def poll_forever() -> None:
             from app.services.ssh_metrics import ssh_state
 
             ctx.ssh = await engine.load_ssh(now) if ssh_state.available else None
+            from app.services.ufw_metrics import ufw_state
+
+            ctx.ufw = await engine.load_ufw(now) if ufw_state.available else None
             await engine.evaluate(ctx)
             if await engine.refresh_summary():
                 hub.publish({"type": "alerts", "data": engine.cached_summary})
