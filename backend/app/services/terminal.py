@@ -335,6 +335,9 @@ def parse(line: str) -> tuple[Command, list]:
     rest = words[2:] if cmd else words[1:]
     cmd = cmd or COMMANDS.get(words[0])
     if cmd is None:
+        groups = {name.split()[0] for name in COMMANDS if " " in name}
+        if words[0] in groups and len(words) > 1:
+            raise TerminalError(f"{words[0]} {words[1]}: comando desconhecido (terminal só leitura; digite help)")
         raise TerminalError(f"comando desconhecido: {words[0]} (digite help)")
     if cmd.name == "help":
         if rest and " ".join(rest) not in COMMANDS and rest[0] not in COMMANDS:

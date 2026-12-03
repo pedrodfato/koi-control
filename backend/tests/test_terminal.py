@@ -215,3 +215,9 @@ def test_body_validation(client):
     login(client)
     assert client.post("/api/terminal/run", json={"line": "status", "x": 1}, headers=CSRF).status_code == 422
     assert client.post("/api/terminal/run", json={"line": "a" * 1001}, headers=CSRF).status_code == 422
+
+
+def test_unknown_subcommand_message_mentions_read_only():
+    with pytest.raises(TerminalError) as exc:
+        parse("svc restart ssh.service")
+    assert exc.value.message == "svc restart: comando desconhecido (terminal só leitura; digite help)"
