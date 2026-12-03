@@ -22,8 +22,12 @@ services:
     env_file: .env
     environment:
       KOI_SECRET_KEY_FILE: /run/secrets/koi_secret_key
+      # bot PRÓPRIO do koi-control (nunca o do Hermes). Arquivo vazio = notificações desligadas.
+      # O chat de destino vem do .env (KOI_TELEGRAM_CHAT_ID).
+      KOI_TELEGRAM_BOT_TOKEN_FILE: /run/secrets/koi_telegram_bot_token
     secrets:
       - koi_secret_key
+      - koi_telegram_bot_token
     ports:
       # só loopback: o acesso é pelo túnel SSH. Docker ignora o UFW em portas
       # publicadas, então NUNCA troque isto por "8443:8000".
@@ -62,6 +66,9 @@ secrets:
     # root:koi 0440 no host. Em Compose sem Swarm o secret é um bind mount
     # read-only que preserva dono e modo; o gid koi do container permite a leitura.
     file: /opt/koi-control/secrets/koi_secret_key
+  koi_telegram_bot_token:
+    # root:koi 0440, como o segredo de assinatura
+    file: /opt/koi-control/secrets/telegram_bot_token
 
 volumes:
   koi-data:

@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     hermes_container: str = "hermes"
     alert_container_exclude: Annotated[list[str], NoDecode] = []
 
+    # notificações: bot PRÓPRIO do koi-control (nunca o do Hermes). O token só vem de arquivo
+    # (secret do Compose, root:koi 0440); arquivo ausente ou vazio = notificações desligadas.
+    telegram_bot_token_file: Path | None = None
+    telegram_chat_id: str | None = None
+
     frontend_dist: Path | None = None
 
     @model_validator(mode="after")
@@ -93,6 +98,23 @@ class Settings(BaseSettings):
             if bad:
                 raise ValueError(f"nome de unit inválido em KOI_SERVICES_HIGHLIGHT: {bad}")
         return value
+
+    @field_validator("telegram_chat_id")
+    @classmethod
+    def _chat_id(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(r"-?\d{1,20}", value):
+            raise ValueError("KOI_TELEGRAM_CHAT_ID deve ser o id numérico do chat")
+        return value
+
+    def telegram_token(self) -> str | None:
+        """Lido a cada uso (não fica no objeto de configuração, que pode ir parar em logs)."""
+        if self.telegram_bot_token_file is None:
+            return None
+        try:
+            token = read_secret_file(self.telegram_bot_token_file)
+        except ValueError:
+            return None
+        return token if re.fullmatch(r"\d{5,20}:[A-Za-z0-9_-]{30,64}", token) else None
 
     @field_validator("alert_container_exclude", mode="before")
     @classmethod

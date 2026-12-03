@@ -10,7 +10,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.api import activity, alerts, audit, auth, docker, hermes, processes, security, services, system, ws
+from app.api import activity, alerts, audit, auth, docker, hermes, notifications, processes, security, services, system, ws
 from app.core.config import get_settings
 from app.core.middleware import SecurityMiddleware
 from app.core.ratelimit import limiter
@@ -19,6 +19,7 @@ from app.services import (
     alert_engine,
     docker_metrics,
     hermes_metrics,
+    notifier,
     process_metrics,
     service_metrics,
     ssh_metrics,
@@ -41,6 +42,7 @@ async def lifespan(_app: FastAPI):
         asyncio.create_task(ssh_metrics.poll_forever()),
         asyncio.create_task(ufw_metrics.poll_forever()),
         asyncio.create_task(hermes_metrics.poll_forever()),
+        asyncio.create_task(notifier.send_forever()),
         asyncio.create_task(alert_engine.poll_forever()),
     ]
     try:
@@ -79,6 +81,7 @@ def create_app() -> FastAPI:
     app.include_router(security.router)
     app.include_router(activity.router)
     app.include_router(hermes.router)
+    app.include_router(notifications.router)
     app.include_router(ws.router)
 
     @app.get("/api/health")

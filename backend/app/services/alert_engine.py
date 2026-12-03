@@ -30,6 +30,7 @@ from app.database.models import (
 )
 from app.database.session import sessionmaker
 from app.services.alert_rules import Context, Observation, Rule, Tracker, build_rules
+from app.services.notifier import notifier
 
 log = logging.getLogger("koi.alerts")
 
@@ -258,6 +259,7 @@ class AlertEngine:
                                        to_state="open", note="reaberto dentro do cooldown"))
                 log.warning("alerta reaberto: %s (%s)", key, obs.summary)
                 alert_id = recent.id
+                await notifier.enqueue_for_alert(db, recent, "reopen", now)
             else:
                 alert = Alert(dedup_key=key, rule=rule.id, category=rule.category, severity=obs.severity,
                               asset=obs.asset[:256], title=rule.title, description=obs.summary[:512], state="open",
@@ -267,6 +269,7 @@ class AlertEngine:
                 db.add(AlertTransition(alert_id=alert.id, ts=now, actor=SYSTEM_ACTOR, from_state=None, to_state="open"))
                 log.warning("alerta aberto: %s (%s)", key, obs.summary)
                 alert_id = alert.id
+                await notifier.enqueue_for_alert(db, alert, "open", now)
             if rule.security:
                 await self._security_event(db, rule, key, obs, now, alert_id)
             await db.commit()
@@ -280,6 +283,7 @@ class AlertEngine:
             db.add(AlertTransition(alert_id=alert.id, ts=now, actor=SYSTEM_ACTOR, from_state=alert.state,
                                    to_state="resolved", note=note))
             alert.state, alert.resolved_at, alert.resolved_by, alert.last_seen_at = "resolved", now, SYSTEM_ACTOR, now
+            await notifier.enqueue_for_alert(db, alert, "resolved", now)
             await db.commit()
         log.info("alerta resolvido: %s", key)
 

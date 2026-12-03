@@ -253,3 +253,33 @@ class HermesEvent(Base):
     provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
     count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     detail: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class NotificationSetting(Base):
+    """Política de notificação (uma linha só, id=1). Sem linha, valem os padrões do notificador."""
+
+    __tablename__ = "notification_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    policy: Mapped[str] = mapped_column(Text)  # JSON validado pela API
+    updated_at: Mapped[int] = mapped_column(Integer)
+    updated_by: Mapped[str] = mapped_column(String(32))
+
+
+class Notification(Base):
+    """Fila de mensagens para o Telegram. Texto montado pela API (nunca evidências, logs ou Hermes)."""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alert_id: Mapped[int | None] = mapped_column(ForeignKey("alerts.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # open | reopen | resolved | test
+    severity: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    title: Mapped[str] = mapped_column(String(128))
+    text: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), index=True)  # pending | sent | failed
+    created_at: Mapped[int] = mapped_column(Integer, index=True)
+    next_try_at: Mapped[int] = mapped_column(Integer)
+    sent_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(256), nullable=True)
