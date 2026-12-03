@@ -65,7 +65,8 @@ export type WsMessage =
   | { type: "snapshot"; data: Snapshot }
   | { type: "agent_status"; ok: false; error: string }
   | { type: "docker"; data: DockerSnapshot }
-  | { type: "processes"; data: ProcSnapshot };
+  | { type: "processes"; data: ProcSnapshot }
+  | { type: "services"; data: SvcSnapshot };
 
 export type DockerStats = {
   cpu_percent: number;
@@ -175,3 +176,32 @@ export type ProcHistory = {
   t: number[];
   series: { key: string; name: string; user: string; values: (number | null)[] }[];
 };
+
+export type Svc = {
+  unit: string;
+  description: string | null;
+  load: string;
+  active: string;
+  sub: string;
+  enabled: string | null;
+  main_pid: number | null;
+  exit_code: string | null;
+  exit_status: number | null;
+  result: string | null;
+  restarts: number | null;
+  active_since: number | null;
+  inactive_since: number | null;
+  triggered_by: string[];
+};
+
+export type SvcSnapshot = {
+  available: boolean;
+  error: string | null;
+  ts: number | null;
+  truncated: boolean;
+  summary: { total: number; active: number; failed: number; inactive: number; not_loaded: number };
+  highlights: string[];
+  services: Svc[];
+};
+
+export type SvcEvent = { id: number; ts: number; unit: string; kind: string; detail: string | null };

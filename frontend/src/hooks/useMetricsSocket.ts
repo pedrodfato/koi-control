@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { refreshSession } from "../services/api";
-import type { DockerSnapshot, ProcSnapshot, Snapshot, WsMessage } from "../services/types";
+import type { DockerSnapshot, ProcSnapshot, Snapshot, SvcSnapshot, WsMessage } from "../services/types";
 
 const BUFFER = 150; // 5 min a 2 s por amostra
 
@@ -16,6 +16,7 @@ export function useMetricsSocket(enabled: boolean) {
   const [agentError, setAgentError] = useState<string | null>(null);
   const [docker, setDocker] = useState<DockerSnapshot | null>(null);
   const [processes, setProcesses] = useState<ProcSnapshot | null>(null);
+  const [services, setServices] = useState<SvcSnapshot | null>(null);
   const buf = useRef<LiveSeries>(empty());
 
   useEffect(() => {
@@ -44,6 +45,10 @@ export function useMetricsSocket(enabled: boolean) {
         }
         if (msg.type === "processes") {
           setProcesses(msg.data);
+          return;
+        }
+        if (msg.type === "services") {
+          setServices(msg.data);
           return;
         }
         if (msg.type === "agent_status") {
@@ -91,5 +96,5 @@ export function useMetricsSocket(enabled: boolean) {
     };
   }, [enabled]);
 
-  return { latest, series, state, agentError, docker, processes };
+  return { latest, series, state, agentError, docker, processes, services };
 }

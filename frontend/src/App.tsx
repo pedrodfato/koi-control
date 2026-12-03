@@ -6,6 +6,7 @@ import { Login } from "./pages/Login";
 import { Docker } from "./pages/Docker";
 import { Overview } from "./pages/Overview";
 import { Processes } from "./pages/Processes";
+import { Services } from "./pages/Services";
 import { Upcoming } from "./pages/Upcoming";
 import { api } from "./services/api";
 import { AuthProvider, useAuth } from "./services/auth";
@@ -20,7 +21,7 @@ function Cockpit() {
   const { me, logout } = useAuth();
   const [page, setPage] = useState<PageId>(pageFromHash);
   const [info, setInfo] = useState<SystemInfo | null>(null);
-  const { latest, series, state, agentError, docker, processes } = useMetricsSocket(Boolean(me));
+  const { latest, series, state, agentError, docker, processes, services } = useMetricsSocket(Boolean(me));
 
   useEffect(() => {
     const onHash = () => setPage(pageFromHash());
@@ -55,6 +56,8 @@ function Cockpit() {
           <Docker docker={docker} isAdmin={me.role === "admin"} />
         ) : page === "processes" ? (
           <Processes processes={processes} />
+        ) : page === "services" ? (
+          <Services services={services} />
         ) : (
           <Upcoming page={page} />
         )}
