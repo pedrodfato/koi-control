@@ -24,11 +24,11 @@ _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
-def clean_text(value: object) -> str | None:
-    """Remove sequências ANSI e caracteres de controle; corta em 64. Vazio vira None."""
+def clean_text(value: object, max_len: int = MAX_TEXT) -> str | None:
+    """Remove sequências ANSI e caracteres de controle; corta em ``max_len``. Vazio vira None."""
     if not isinstance(value, str):
         return None
-    text = _CONTROL.sub("", _ANSI.sub("", value))[:MAX_TEXT]
+    text = _CONTROL.sub("", _ANSI.sub("", value))[:max_len]
     return text or None
 
 

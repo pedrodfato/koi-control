@@ -206,7 +206,8 @@ def _sources(*dirs):
 
 @pytest.mark.parametrize("area", ["host-agent/koi_agent", "backend/app", "shared/koi_shared"])
 def test_only_reader_knows_docker_socket(area):
-    pattern = re.compile(r"docker\.sock|koi_docker_reader\.client|DockerClient")
+    # \b: o nome da unit "docker.socket" (Services) não é o socket do daemon
+    pattern = re.compile(r"docker\.sock\b|koi_docker_reader\.client|DockerClient")
     offenders = [str(p.relative_to(ROOT)) for p in _sources(area) if pattern.search(p.read_text())]
     assert offenders == []
 
