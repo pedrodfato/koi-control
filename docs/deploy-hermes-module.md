@@ -1,6 +1,6 @@
 # Deploy do leitor do Hermes (Fase 6) — sobre a instalação existente
 
-> **Status: aguardando aprovação.** Nada deste documento foi executado na VPS.
+> **Status: aprovado em 2026-12-03, em execução.**
 
 ## O que muda no servidor
 
