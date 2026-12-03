@@ -5,6 +5,8 @@
     sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --reader           # reader direto (sem agent)
     sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --journal          # agent -> leitor do journal
     sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --journal-reader   # leitor do journal direto
+    sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --hermes           # agent -> leitor do Hermes
+    sudo /opt/koi-control/agent/.venv/bin/python agent-smoke.py --hermes-reader    # leitor do Hermes direto
     python3 agent-smoke.py --expect-denied [caminho]                               # usuário comum: barrado
 """
 
@@ -15,6 +17,8 @@ import sys
 AGENT_SOCK = "/run/koi/agent.sock"
 READER_SOCK = "/run/koi-docker/reader.sock"
 JOURNAL_SOCK = "/run/koi-journal/reader.sock"
+HERMES_SOCK = "/run/koi-hermes/reader.sock"
+HERMES_FIELDS = {"ts", "kind", "platform", "chars", "api_calls", "duration", "model", "provider", "count", "detail"}
 JOURNAL_FIELDS = {"ts", "priority", "pid", "ident", "text"}
 
 
@@ -25,8 +29,11 @@ def main() -> int:
     docker_mode = "--docker" in args or reader_mode
     journal_reader_mode = "--journal-reader" in args
     journal_mode = "--journal" in args or journal_reader_mode
+    hermes_reader_mode = "--hermes-reader" in args
+    hermes_mode = "--hermes" in args or hermes_reader_mode
     unit = next((a.split("=", 1)[1] for a in args if a.startswith("--unit=")), "koi-agent.service")
-    default = READER_SOCK if reader_mode else JOURNAL_SOCK if journal_reader_mode else AGENT_SOCK
+    default = (READER_SOCK if reader_mode else JOURNAL_SOCK if journal_reader_mode
+               else HERMES_SOCK if hermes_reader_mode else AGENT_SOCK)
     path = next((a for a in args if a.startswith("/")), default)
 
     s = socket.socket(socket.AF_UNIX)
@@ -46,7 +53,9 @@ def main() -> int:
             return None  # o servidor fecha a conexão de quem não está autorizado
         return json.loads(line) if line else None
 
-    if journal_mode:
+    if hermes_mode:
+        first = call("hermes.events", {"since_seconds": 86400})
+    elif journal_mode:
         first = call("journal.unit_logs", {"unit": unit, "lines": 5})
     else:
         first = call("docker.info" if docker_mode else "system.info")
@@ -58,7 +67,27 @@ def main() -> int:
         return 1
 
     ok = True
-    if journal_mode:
+    if hermes_mode:
+        print("hermes.events:", first["ok"], first.get("error") or "")
+        ok &= first["ok"]
+        if first["ok"]:
+            r = first["result"]
+            kinds: dict[str, int] = {}
+            for e in r["events"]:
+                kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
+            leaked = {k for e in r["events"] for k in e} - HERMES_FIELDS
+            print("hermes 24h:", kinds or "nenhum evento", "| modelo:", r["model"], "| provedor:", r["provider"],
+                  "| não reconhecidas:", r["unknown"], "| arquivos:", r["files"], "| campos extras:", sorted(leaked) or "nenhum")
+            ok &= not leaked
+        for op in ("hermes.raw", "shell.exec"):
+            bad = call(op, {})
+            print(f"{op}:", bad and bad["error"]["code"])
+            ok &= bool(bad and not bad["ok"] and bad["error"]["code"] == "unknown_op")
+        if hermes_reader_mode:
+            other = call("system.snapshot")
+            print("system.snapshot no leitor:", other and other["error"]["code"])
+            ok &= bool(other and other["error"]["code"] == "unknown_op")
+    elif journal_mode:
         print(f"journal.unit_logs {unit}:", first["ok"], first.get("error") or "")
         ok &= first["ok"]
         if first["ok"]:

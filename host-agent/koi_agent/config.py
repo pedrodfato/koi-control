@@ -32,6 +32,8 @@ class AgentConfig:
     docker_reader_socket: str = "/run/koi-docker/reader.sock"
     # só o koi-agent: para onde encaminhar as operações journal.*
     journal_reader_socket: str = "/run/koi-journal/reader.sock"
+    # só o koi-agent: para onde encaminhar as operações hermes.*
+    hermes_reader_socket: str = "/run/koi-hermes/reader.sock"
 
     @classmethod
     def from_env(cls, prefix: str = "KOI_AGENT_", default_socket: str | None = None) -> "AgentConfig":
@@ -43,4 +45,5 @@ class AgentConfig:
             allowed_gids=_int_set(env.get(f"{prefix}ALLOWED_GIDS")),
             docker_reader_socket=env.get("KOI_AGENT_DOCKER_READER_SOCKET", cls.docker_reader_socket),
             journal_reader_socket=env.get("KOI_AGENT_JOURNAL_READER_SOCKET", cls.journal_reader_socket),
+            hermes_reader_socket=env.get("KOI_AGENT_HERMES_READER_SOCKET", cls.hermes_reader_socket),
         )

@@ -1,0 +1,67 @@
+[Unit]
+Description=koi-control hermes reader (logs do Hermes somente leitura, eventos sem conteúdo)
+After=docker.service
+
+[Service]
+Type=simple
+# Único processo do koi-control que lê os logs do Hermes. Não tem grupo nem capability
+# extra: a unit monta SÓ a pasta logs/ (só leitura) num caminho próprio, e ProtectHome
+# esconde o resto de ~/.hermes, inclusive config.yaml e .env. Nada do Hermes muda.
+User=koi-hermesro
+Group=koi-hreader
+ExecStart=/opt/koi-control/agent/.venv/bin/koi-hermes-reader
+Environment=KOI_HERMES_READER_SOCKET=/run/koi-hermes/reader.sock
+Environment=KOI_HERMES_READER_SOCKET_GROUP=koi-hreader
+Environment=KOI_HERMES_READER_ALLOWED_USERS=koi-agent
+Environment=KOI_HERMES_READER_LOGS_DIR=/run/koi-hermes-logs
+# volume /home/pedro/.hermes do compose do Hermes (montado nele em /opt/data)
+BindReadOnlyPaths=/home/pedro/.hermes/logs:/run/koi-hermes-logs
+Restart=on-failure
+RestartSec=2
+
+# /run/koi-hermes: koi-hermesro:koi-hreader 0750 (o agent entra pelo grupo koi-hreader)
+RuntimeDirectory=koi-hermes
+RuntimeDirectoryMode=0750
+
+# --- privilégios: nenhum ---
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+# --- sistema de arquivos ---
+ProtectSystem=strict
+ReadWritePaths=/run/koi-hermes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+
+# --- kernel ---
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RemoveIPC=yes
+
+# --- rede e syscalls ---
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete @raw-io @reboot @swap @module @clock
+SystemCallErrorNumber=EPERM
+
+# --- recursos ---
+MemoryMax=128M
+CPUQuota=20%
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target

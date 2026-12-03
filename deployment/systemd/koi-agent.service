@@ -10,9 +10,10 @@ Type=simple
 # cada privilégio novo será adicionado aqui com justificativa.
 User=koi-agent
 Group=koi
-# só para alcançar os sockets dos leitores: koi-reader -> /run/koi-docker, koi-jreader -> /run/koi-journal.
+# só para alcançar os sockets dos leitores: koi-reader -> /run/koi-docker, koi-jreader -> /run/koi-journal,
+# koi-hreader -> /run/koi-hermes.
 # NUNCA os grupos docker, systemd-journal ou adm: quem os tem são só os leitores, cada um na própria unit.
-SupplementaryGroups=koi-reader koi-jreader
+SupplementaryGroups=koi-reader koi-jreader koi-hreader
 ExecStart=/opt/koi-control/agent/.venv/bin/koi-agent
 Environment=KOI_AGENT_SOCKET=/run/koi/agent.sock
 Environment=KOI_AGENT_SOCKET_GROUP=koi
@@ -20,6 +21,7 @@ Environment=KOI_AGENT_SOCKET_GROUP=koi
 Environment=KOI_AGENT_ALLOWED_UIDS=10001
 Environment=KOI_AGENT_DOCKER_READER_SOCKET=/run/koi-docker/reader.sock
 Environment=KOI_AGENT_JOURNAL_READER_SOCKET=/run/koi-journal/reader.sock
+Environment=KOI_AGENT_HERMES_READER_SOCKET=/run/koi-hermes/reader.sock
 Restart=on-failure
 RestartSec=2
 

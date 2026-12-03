@@ -26,6 +26,9 @@ READER_GECOS="koi-control docker reader"
 JREADER_UNIT=/etc/systemd/system/koi-journal-reader.service
 JREADER_MARKER="Description=koi-control journal reader"
 JREADER_GECOS="koi-control journal reader"
+HREADER_UNIT=/etc/systemd/system/koi-hermes-reader.service
+HREADER_MARKER="Description=koi-control hermes reader"
+HREADER_GECOS="koi-control hermes reader"
 
 APPLY=0
 [[ ${1:-} == "--apply" ]] && APPLY=1
@@ -57,6 +60,16 @@ fi
 
 section "systemd"
 # os leitores saem antes do agent (o agent depende do socket deles, nunca o contrário)
+if [[ -f $HREADER_UNIT ]] && grep -qF "$HREADER_MARKER" "$HREADER_UNIT"; then
+  run systemctl disable --now koi-hermes-reader.service
+  run rm -f "$HREADER_UNIT"
+  run systemctl daemon-reload
+  run systemctl reset-failed koi-hermes-reader.service || true
+elif [[ -e $HREADER_UNIT ]]; then
+  keep "$HREADER_UNIT (não tem a assinatura do koi-control)"
+else
+  keep "nenhuma unit koi-hermes-reader"
+fi
 if [[ -f $JREADER_UNIT ]] && grep -qF "$JREADER_MARKER" "$JREADER_UNIT"; then
   run systemctl disable --now koi-journal-reader.service
   run rm -f "$JREADER_UNIT"
@@ -104,6 +117,11 @@ if [[ -d /run/koi-journal ]] && [[ $(stat -c %U /run/koi-journal) == koi-journal
 else
   keep "/run/koi-journal (ausente ou não pertence a koi-journalro)"
 fi
+if [[ -d /run/koi-hermes ]] && [[ $(stat -c %U /run/koi-hermes) == koi-hermesro ]]; then
+  run rm -rf /run/koi-hermes
+else
+  keep "/run/koi-hermes (ausente ou não pertence a koi-hermesro)"
+fi
 if [[ -f $STATE ]]; then
   run rm -rf /opt/koi-control
 else
@@ -124,6 +142,23 @@ fi
 keep "~/koi-control-audit (impressões digitais: servem para conferir o rollback)"
 
 section "Usuário e grupo"
+if [[ ${ST[CREATED_HREADER_USER]:-0} == 1 ]] && getent passwd koi-hermesro >/dev/null \
+  && [[ $(getent passwd koi-hermesro | cut -d: -f5) == "$HREADER_GECOS" ]]; then
+  run userdel koi-hermesro
+else
+  keep "usuário koi-hermesro (não criado por esta instalação ou não confere)"
+fi
+if [[ ${ST[CREATED_HREADER_GROUP]:-0} == 1 ]] && [[ $(getent group koi-hreader | cut -d: -f3) == "${ST[HREADER_GID]:-x}" ]]; then
+  hmembers=$(getent group koi-hreader | cut -d: -f4)
+  hprimary=$(awk -F: -v g="${ST[HREADER_GID]}" '$4==g && $1!="koi-hermesro"{print $1}' /etc/passwd)
+  if [[ -z $hmembers && -z $hprimary ]]; then
+    run groupdel koi-hreader
+  else
+    keep "grupo koi-hreader (tem membros fora do koi-control: ${hmembers}${hprimary:+ $hprimary})"
+  fi
+else
+  keep "grupo koi-hreader (não criado por esta instalação ou gid não confere)"
+fi
 if [[ ${ST[CREATED_JREADER_USER]:-0} == 1 ]] && getent passwd koi-journalro >/dev/null \
   && [[ $(getent passwd koi-journalro | cut -d: -f5) == "$JREADER_GECOS" ]]; then
   run userdel koi-journalro

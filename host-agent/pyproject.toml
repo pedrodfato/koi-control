@@ -12,13 +12,14 @@ dev = ["pytest>=8"]
 koi-agent = "koi_agent.main:main"
 koi-docker-reader = "koi_docker_reader.main:main"
 koi-journal-reader = "koi_journal_reader.main:main"
+koi-hermes-reader = "koi_hermes_reader.main:main"
 
 [build-system]
 requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["koi_agent*", "koi_docker_reader*", "koi_journal_reader*"]
+include = ["koi_agent*", "koi_docker_reader*", "koi_journal_reader*", "koi_hermes_reader*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
