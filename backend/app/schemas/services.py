@@ -55,3 +55,19 @@ class ServiceEventOut(_Out):
     unit: str
     kind: str
     detail: str | None = None
+
+
+class JournalEntryOut(_Out):
+    ts: float | None = None
+    priority: int | None = None
+    pid: int | None = None
+    ident: Annotated[str, Field(max_length=64)] | None = None
+    text: Annotated[str, Field(max_length=2000)]
+
+
+class JournalLogsOut(_Out):
+    unit: Unit
+    lines: int
+    since_seconds: int
+    truncated: bool = False
+    entries: list[JournalEntryOut] = []

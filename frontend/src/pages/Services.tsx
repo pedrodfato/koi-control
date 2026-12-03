@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Panel } from "../components/Panel";
-import { api } from "../services/api";
+import { api, ApiError } from "../services/api";
 import { duration } from "../services/format";
-import type { Svc, SvcEvent, SvcSnapshot } from "../services/types";
+import type { JournalLogs, Svc, SvcEvent, SvcSnapshot } from "../services/types";
 
 type StateFilter = "all" | "active" | "failed" | "inactive";
 type EnabledFilter = "all" | "enabled" | "disabled" | "static";
@@ -54,9 +54,9 @@ function StateBadge({ s }: { s: Svc }) {
   );
 }
 
-type Props = { services: SvcSnapshot | null };
+type Props = { services: SvcSnapshot | null; isAdmin: boolean };
 
-export function Services({ services }: Props) {
+export function Services({ services, isAdmin }: Props) {
   const [stateF, setStateF] = useState<StateFilter>("all");
   const [enabledF, setEnabledF] = useState<EnabledFilter>("all");
   const [withUnloaded, setWithUnloaded] = useState(false);
@@ -155,7 +155,7 @@ export function Services({ services }: Props) {
         )}
       </Panel>
 
-      {chosen && <ServiceDetail key={chosen.unit} s={chosen} now={now} onClose={() => setSelected(null)} />}
+      {chosen && <ServiceDetail key={chosen.unit} s={chosen} now={now} isAdmin={isAdmin} onClose={() => setSelected(null)} />}
 
       <Panel
         title="Serviços systemd"
@@ -259,7 +259,7 @@ export function Services({ services }: Props) {
   );
 }
 
-function ServiceDetail({ s, now, onClose }: { s: Svc; now: number; onClose: () => void }) {
+function ServiceDetail({ s, now, isAdmin, onClose }: { s: Svc; now: number; isAdmin: boolean; onClose: () => void }) {
   const [events, setEvents] = useState<SvcEvent[] | null>(null);
 
   useEffect(() => {
@@ -346,7 +346,123 @@ function ServiceDetail({ s, now, onClose }: { s: Svc; now: number; onClose: () =
           })}
         </ul>
       )}
-      <p className="mt-4 font-mono text-xs text-ink-3">logs: disponíveis quando o leitor do journal entrar (fase 3)</p>
+      {isAdmin ? (
+        <ServiceLogs unit={s.unit} />
+      ) : (
+        <p className="mt-4 font-mono text-xs text-ink-3">logs: somente admin</p>
+      )}
     </Panel>
+  );
+}
+
+const LINE_OPTIONS = [100, 200, 500];
+const SINCE_OPTIONS: { value: number; label: string }[] = [
+  { value: 0, label: "tudo" },
+  { value: 3600, label: "1h" },
+  { value: 86400, label: "24h" },
+  { value: 604800, label: "7d" },
+];
+
+function logTone(priority: number | null): string {
+  if (priority == null) return "text-ink-2";
+  if (priority <= 3) return "text-crit";
+  if (priority === 4) return "text-warn";
+  return "text-ink-2";
+}
+
+function logTime(ts: number | null): string {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("pt-BR")}`;
+}
+
+// só carrega com clique: cada leitura fica na auditoria (sem o conteúdo)
+function ServiceLogs({ unit }: { unit: string }) {
+  const [lines, setLines] = useState(200);
+  const [since, setSince] = useState(0);
+  const [logs, setLogs] = useState<JournalLogs | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const load = () => {
+    setLoading(true);
+    setError(null);
+    api
+      .get<JournalLogs>(`/api/services/${encodeURIComponent(unit)}/logs?lines=${lines}&since_seconds=${since}`)
+      .then(setLogs)
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 503) setError("O leitor do journal não respondeu. Verifique systemctl status koi-journal-reader.");
+        else if (e instanceof ApiError && e.status === 429) setError("Muitas leituras seguidas; espere um minuto.");
+        else setError(e instanceof ApiError ? e.message : "Falha ao falar com a API.");
+      })
+      .finally(() => setLoading(false));
+  };
+
+  return (
+    <section className="mt-5" aria-label={`Logs de ${unit}`}>
+      <div className="mb-2 flex flex-wrap items-center gap-2 font-mono text-xs">
+        <h3 className="mr-2 text-[11px] uppercase tracking-[0.18em] text-ink-3">Logs (journal)</h3>
+        <label className="sr-only" htmlFor="log-lines">
+          Linhas
+        </label>
+        <select
+          id="log-lines"
+          value={lines}
+          onChange={(e) => setLines(Number(e.target.value))}
+          className="rounded-md border border-rim bg-white/5 px-2 py-1 text-ink"
+        >
+          {LINE_OPTIONS.map((n) => (
+            <option key={n} value={n} className="bg-glass-strong">
+              {n} linhas
+            </option>
+          ))}
+        </select>
+        <label className="sr-only" htmlFor="log-since">
+          Período
+        </label>
+        <select
+          id="log-since"
+          value={since}
+          onChange={(e) => setSince(Number(e.target.value))}
+          className="rounded-md border border-rim bg-white/5 px-2 py-1 text-ink"
+        >
+          {SINCE_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value} className="bg-glass-strong">
+              {o.value ? `últimas ${o.label}` : "todo o período"}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={load}
+          disabled={loading}
+          className="rounded-md bg-koi/20 px-2 py-1 text-ink hover:bg-koi/30 disabled:opacity-50"
+        >
+          {loading ? "carregando…" : logs ? "recarregar" : "carregar logs"}
+        </button>
+        <span className="text-ink-3">cada leitura fica na auditoria, sem o conteúdo</span>
+      </div>
+      {error && <p className="text-sm text-crit">{error}</p>}
+      {logs &&
+        (logs.entries.length === 0 ? (
+          <p className="text-sm text-ink-3">Nenhuma linha no período.</p>
+        ) : (
+          <div className="max-h-96 overflow-auto rounded-lg border border-rim bg-black/20 p-2">
+            <ol className="space-y-0.5 font-mono text-xs">
+              {logs.entries.map((e, i) => (
+                <li key={i} className="flex gap-3 whitespace-pre-wrap break-all">
+                  <span className="shrink-0 text-ink-3">{logTime(e.ts)}</span>
+                  <span className="shrink-0 text-ink-3">
+                    {e.ident ?? "?"}
+                    {e.pid ? `[${e.pid}]` : ""}
+                  </span>
+                  <span className={logTone(e.priority)}>{e.text}</span>
+                </li>
+              ))}
+            </ol>
+            {logs.truncated && <p className="mt-2 font-mono text-xs text-warn">linhas muito longas foram cortadas em 2000 caracteres</p>}
+          </div>
+        ))}
+    </section>
   );
 }

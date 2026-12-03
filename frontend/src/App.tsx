@@ -57,7 +57,7 @@ function Cockpit() {
         ) : page === "processes" ? (
           <Processes processes={processes} />
         ) : page === "services" ? (
-          <Services services={services} />
+          <Services services={services} isAdmin={me.role === "admin"} />
         ) : (
           <Upcoming page={page} />
         )}

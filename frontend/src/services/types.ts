@@ -205,3 +205,7 @@ export type SvcSnapshot = {
 };
 
 export type SvcEvent = { id: number; ts: number; unit: string; kind: string; detail: string | null };
+
+export type JournalEntry = { ts: number | null; priority: number | null; pid: number | null; ident: string | null; text: string };
+
+export type JournalLogs = { unit: string; lines: number; since_seconds: number; truncated: boolean; entries: JournalEntry[] };
