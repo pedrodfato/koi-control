@@ -41,6 +41,8 @@ class AlertEngine:
         self.trackers: dict[str, Tracker] = {}
         self.last_obs: dict[str, Observation] = {}
         self._touched: dict[str, float] = {}
+        # o WebSocket lê daqui (nunca consulta o banco dentro do handler)
+        self.cached_summary: dict = {"active": 0, "by_severity": {}, "by_category": {}}
 
     async def restore(self) -> None:
         async with sessionmaker()() as db:
@@ -143,6 +145,13 @@ class AlertEngine:
             by_cat[cat] = by_cat.get(cat, 0) + n
         return {"active": sum(by_sev.values()), "by_severity": by_sev, "by_category": by_cat}
 
+    async def refresh_summary(self) -> bool:
+        """Recalcula o resumo; devolve True se mudou (para publicar no WebSocket)."""
+        summary = await self.summary()
+        changed = summary != self.cached_summary
+        self.cached_summary = summary
+        return changed
+
     async def prune(self, now: float) -> None:
         cutoff = int(now) - RETENTION_DAYS * 86400
         async with sessionmaker()() as db:
@@ -179,17 +188,14 @@ async def poll_forever() -> None:
 
     engine = get_engine()
     await engine.restore()
-    last_summary: dict | None = None
     last_prune = 0.0
     while True:
         started = time.monotonic()
         try:
             now = time.time()
             await engine.evaluate(current_context(now))
-            summary = await engine.summary()
-            if summary != last_summary:
-                last_summary = summary
-                hub.publish({"type": "alerts", "data": summary})
+            if await engine.refresh_summary():
+                hub.publish({"type": "alerts", "data": engine.cached_summary})
             if started - last_prune >= 3600:
                 last_prune = started
                 await engine.prune(now)

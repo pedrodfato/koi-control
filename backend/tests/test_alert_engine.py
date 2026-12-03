@@ -236,3 +236,16 @@ def test_condition_active_reflects_last_observation(db):
         return before, eng.condition_active("teste:web"), eng.condition_active("teste:outro")
 
     assert run(scenario) == (True, False, False)
+
+
+def test_refresh_summary_reports_changes(db):
+    sw = Switch()
+    eng = make_engine(sw)
+
+    async def scenario():
+        first = await eng.refresh_summary()
+        sw.state = {"a": (True, False)}
+        await eng.evaluate(ctx(0))
+        return first, await eng.refresh_summary(), await eng.refresh_summary(), eng.cached_summary["active"]
+
+    assert run(scenario) == (False, True, False, 1)

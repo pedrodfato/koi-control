@@ -166,8 +166,12 @@ def test_action_body_validated(client, engine, body):
 
 def test_ws_sends_alert_summary(client, engine):
     seed({"severity": "critical"})
+    run(engine.refresh_summary)  # o motor (em segundo plano em produção) atualiza o cache
     login(client)
     with client.websocket_connect("/api/ws/metrics", headers={"Origin": "http://testserver"}) as ws:
-        msgs = [ws.receive_json() for _ in range(5)]
-    alerts = next(m for m in msgs if m["type"] == "alerts")
+        # "alerts" fecha o bloco inicial (snapshot/agent_status só vem se já houve coleta)
+        for _ in range(6):
+            alerts = ws.receive_json()
+            if alerts["type"] == "alerts":
+                break
     assert alerts["data"]["active"] == 1 and alerts["data"]["by_severity"] == {"critical": 1}

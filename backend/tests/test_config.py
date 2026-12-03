@@ -79,3 +79,11 @@ def test_empty_secret_file_var_is_ignored(clean_env, monkeypatch):
     monkeypatch.setenv("KOI_SECRET_KEY", SECRET)
     with pytest.raises(ValidationError, match="em produção o segredo deve vir de KOI_SECRET_KEY_FILE"):
         Settings(_env_file=None)
+
+
+def test_pollers_run_by_default_and_tests_disable_them(monkeypatch):
+    from app.core.config import Settings
+    monkeypatch.delenv("KOI_RUN_POLLERS", raising=False)
+    assert Settings(secret_key="x" * 40, env="dev").run_pollers is True
+    monkeypatch.setenv("KOI_RUN_POLLERS", "false")
+    assert Settings(secret_key="x" * 40, env="dev").run_pollers is False

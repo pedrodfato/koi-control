@@ -108,7 +108,19 @@ def test_ws_rejects_anonymous(client):
     assert exc.value.code == 4401
 
 
-def test_ws_reports_agent_down(client):
+def test_ws_reports_agent_down(client, monkeypatch):
+    # os pollers não rodam nos testes: reproduz o que a coleta faz quando o agent não responde
+    import asyncio
+
+    from app.services.agent_client import AgentError, get_agent
+    from app.services.metrics import hub
+
+    try:
+        asyncio.run(get_agent().call("system.snapshot"))
+    except AgentError as exc:
+        monkeypatch.setattr(hub, "latest", None)
+        monkeypatch.setattr(hub, "agent_ok", False)
+        monkeypatch.setattr(hub, "agent_error", exc.message)
     login(client)
     with client.websocket_connect("/api/ws/metrics", headers={"Origin": "http://testserver"}) as ws:
         msg = ws.receive_json()

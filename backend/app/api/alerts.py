@@ -25,6 +25,7 @@ from app.schemas.alerts import (
 )
 from app.services import alert_engine, audit
 from app.services.alert_engine import ACTIVE
+from app.services.metrics import hub
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
@@ -49,7 +50,9 @@ async def list_alerts(
 
 @router.get("/summary", response_model=AlertSummaryOut)
 async def summary(_: Principal = Depends(require_role("viewer"))) -> dict:
-    return await alert_engine.get_engine().summary()
+    engine = alert_engine.get_engine()
+    await engine.refresh_summary()
+    return engine.cached_summary
 
 
 @router.get("/rules", response_model=list[RuleOut])
@@ -92,6 +95,9 @@ async def _transition(db: AsyncSession, request: Request, principal: Principal, 
     await audit.record(db, actor=principal.username, action=action, target=str(alert.id), success=True,
                        ip=client_ip(request), detail={"note": note, "rule": alert.rule, "asset": alert.asset})
     await db.refresh(alert)
+    engine = alert_engine.get_engine()
+    if await engine.refresh_summary():  # o contador da barra lateral muda na hora
+        hub.publish({"type": "alerts", "data": engine.cached_summary})
     return await _detail(db, alert)
 
 

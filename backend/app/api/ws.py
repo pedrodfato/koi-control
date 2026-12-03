@@ -45,7 +45,7 @@ async def metrics_ws(ws: WebSocket) -> None:
         await ws.send_json({"type": "docker", "data": docker_metrics.docker_state.snapshot()})
         await ws.send_json({"type": "processes", "data": process_metrics.process_state.snapshot()})
         await ws.send_json({"type": "services", "data": service_metrics.service_state.snapshot()})
-        await ws.send_json({"type": "alerts", "data": await alert_engine.get_engine().summary()})
+        await ws.send_json({"type": "alerts", "data": alert_engine.get_engine().cached_summary})
         while True:
             await ws.send_json(await queue.get())
 

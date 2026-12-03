@@ -25,7 +25,7 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(messag
 async def lifespan(_app: FastAPI):
     await init_db()
     # pollers independentes: Docker, processos ou systemd fora do ar não afetam as métricas do host
-    pollers = [
+    pollers = [] if not get_settings().run_pollers else [
         asyncio.create_task(poll_forever()),
         asyncio.create_task(docker_metrics.poll_forever()),
         asyncio.create_task(process_metrics.poll_forever()),

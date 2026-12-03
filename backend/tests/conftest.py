@@ -13,6 +13,7 @@ os.environ["KOI_COOKIE_SECURE"] = "false"  # o TestClient usa http://testserver
 os.environ["KOI_ALLOWED_ORIGINS"] = "http://testserver"
 os.environ["KOI_AGENT_SOCKET"] = "/nonexistent/agent.sock"
 os.environ["KOI_LOGIN_MAX_FAILURES"] = "3"
+os.environ["KOI_RUN_POLLERS"] = "false"  # ver Settings.run_pollers
 
 from fastapi.testclient import TestClient  # noqa: E402
 

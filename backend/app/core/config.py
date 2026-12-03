@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     lockout_max_seconds: int = 3600
 
     poll_interval_seconds: float = 2.0
+    # coletas e motor de alertas em segundo plano. Os testes desligam: eles chamam poll_once/evaluate
+    # direto, e pollers no loop da app disputando o pool do banco com o loop dos testes travavam o teardown.
+    run_pollers: bool = True
     persist_every_seconds: int = 10
     retention_days: int = 7
 
