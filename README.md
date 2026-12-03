@@ -4,12 +4,26 @@ Painel de administração da VPS com um lago ASCII ao fundo.
 
 ```
 frontend/    React + TS + Vite + Tailwind + uPlot. Só conversa com a API.
-backend/     FastAPI sem root: auth, validação, auditoria, histórico, WebSocket.
-host-agent/  Processo no host (usuário koi-agent, sem root nesta fase). Executa só operações registradas, via Unix socket.
+backend/     FastAPI sem root: auth, validação, auditoria, histórico, alertas, notificações, WebSocket.
+host-agent/  koi-agent (sem root) e os três leitores isolados: Docker, journal e logs do Hermes.
 shared/      Contrato entre API e agent: protocolo e allowlist de operações.
-deployment/  Dockerfile, compose, unit systemd, locks com hashes e scripts de pré-checagem/rollback.
-docs/        Plano de deploy.
+deployment/  Dockerfile, compose, units systemd, locks com hashes e scripts de pré-checagem/rollback.
+docs/        Instalação numa VPS nova e os roteiros de deploy de cada fase.
 ```
+
+## Usar como template
+
+Este repositório é um template do GitHub: **Use this template** cria uma cópia limpa para
+outra VPS. A instalação do zero está em [docs/nova-vps.md](docs/nova-vps.md), com o que
+personalizar (usuário, origem do painel, Hermes opcional, bot do Telegram opcional).
+
+Módulos do painel: Visão geral, Docker, Processos, Serviços (com logs do journal), Segurança
+(eventos, SSH, firewall, autenticação), Terminal só leitura, Hermes, Alertas (regras com janela,
+histerese, cooldown e notificações no Telegram) e Atividade (operacional, segurança e auditoria).
+
+Nenhum componente roda como root nem recebe capabilities. Os únicos acessos privilegiados
+(socket do Docker, journal inteiro, logs do Hermes) ficam em leitores separados, cada um com
+usuário próprio, socket próprio e operações tipadas; o agent só encaminha.
 
 ## Modelo de segurança
 
@@ -71,6 +85,6 @@ Testes:
 
 ## Deploy
 
-Veja [docs/deploy.md](docs/deploy.md). Nenhum passo foi executado na VPS.
+VPS nova: [docs/nova-vps.md](docs/nova-vps.md). Histórico dos deploys por fase: [docs/deploy.md](docs/deploy.md) e `docs/deploy-*-module.md`.
 
 Para regerar os locks depois de mudar dependências: `deployment/requirements/lock.sh` (precisa do `uv`).

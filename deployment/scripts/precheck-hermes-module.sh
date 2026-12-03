@@ -21,10 +21,12 @@ systemctl is-active --quiet koi-journal-reader && ok "koi-journal-reader ativo" 
 [[ -x /opt/koi-control/agent/.venv/bin/koi-agent ]] && ok "venv do agent presente" || fail "venv do agent ausente"
 
 section "Hermes"
-[[ -d /home/pedro/.hermes/logs ]] && ok "pasta de logs do Hermes existe ($(stat -c '%U:%G %a' /home/pedro/.hermes/logs))" \
-  || fail "/home/pedro/.hermes/logs não existe (o bind da unit falharia)"
+# outra VPS: HERMES_LOGS=/caminho/.hermes/logs sudo -E bash precheck-hermes-module.sh (e o drop-in da unit)
+HERMES_LOGS=${HERMES_LOGS:-/home/pedro/.hermes/logs}
+[[ -d $HERMES_LOGS ]] && ok "pasta de logs do Hermes existe: $HERMES_LOGS ($(stat -c '%U:%G %a' "$HERMES_LOGS"))" \
+  || fail "$HERMES_LOGS não existe (o bind da unit falharia)"
 for f in gateway.log agent.log; do
-  [[ -f /home/pedro/.hermes/logs/$f ]] && ok "$f presente ($(stat -c '%a %s bytes' /home/pedro/.hermes/logs/$f))" || warn "$f ausente"
+  [[ -f $HERMES_LOGS/$f ]] && ok "$f presente ($(stat -c '%a %s bytes' "$HERMES_LOGS/$f"))" || warn "$f ausente"
 done
 [[ $(docker inspect hermes --format '{{.State.Status}}' 2>/dev/null) == running ]] && ok "container hermes rodando" || warn "container hermes não está rodando"
 

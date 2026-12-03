@@ -36,7 +36,7 @@ def bot(tmp_path, monkeypatch):
     monkeypatch.setenv("KOI_TELEGRAM_CHAT_ID", "987654321")
     get_settings.cache_clear()
     fresh = Notifier()
-    fresh.host = "vps3893614"
+    fresh.host = "vps-exemplo"
     monkeypatch.setattr(notifier_mod, "notifier", fresh)
     import app.api.notifications as api_mod
     import app.services.alert_engine as engine_mod
@@ -71,10 +71,10 @@ def test_policy_validation(update):
 
 def test_text_is_plain_and_has_no_evidence():
     n = Notifier()
-    n.host = "vps3893614"
+    n.host = "vps-exemplo"
     text = n.format(alert(), "open", 1796330528.0)
     assert text.splitlines()[:4] == ["KOI CONTROL", "HIGH · SECURITY ALERT · 20:42:08 UTC", "", "Força bruta no SSH"]
-    assert "Host: vps3893614" in text and "Estado: aberto" in text and "14 falha(s)" in text
+    assert "Host: vps-exemplo" in text and "Estado: aberto" in text and "14 falha(s)" in text
     assert "segredo_da_evidencia" not in text and "<" not in text
 
 

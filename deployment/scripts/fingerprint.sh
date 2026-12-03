@@ -29,8 +29,14 @@ file_hash() { if [[ -e $1 ]]; then printf '%s %s\n' "$(h <"$1")" "$1"; else echo
 [[ $EUID -eq 0 ]] || echo "AVISO: rode com sudo; sem root a leitura fica incompleta" >&2
 
 echo "## Hermes (filtro: $MATCH)"
-mapfile -t hermes < <(docker ps -a --format '{{.ID}} {{.Names}} {{.Image}}' | grep -i -- "$MATCH" | awk '{print $1}')
-if ((${#hermes[@]} == 0)); then
+# "none": host sem Hermes (instalação do template numa VPS nova). A seção fica registrada e vazia.
+hermes=()
+if [[ $MATCH != none ]]; then
+  mapfile -t hermes < <(docker ps -a --format '{{.ID}} {{.Names}} {{.Image}}' | grep -i -- "$MATCH" | awk '{print $1}')
+fi
+if [[ $MATCH == none ]]; then
+  echo "não monitorado neste host"
+elif ((${#hermes[@]} == 0)); then
   echo "NENHUM container encontrado com '$MATCH'"
   echo "ERRO: não achei o Hermes com o filtro '$MATCH'; ajuste ~/koi-control-audit/hermes-match" >&2
   HERMES_MISSING=1
