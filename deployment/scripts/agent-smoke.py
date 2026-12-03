@@ -85,6 +85,21 @@ def main() -> int:
             print("processes:", len(plist), "zumbis", sum(p["status"] == "zombie" for p in plist),
                   "campos extras", sorted(leaked) or "nenhum")
             ok &= not leaked
+        svcs = call("services.list")
+        ok &= bool(svcs and svcs["ok"])
+        if svcs and svcs["ok"]:
+            slist = svcs["result"]["services"]
+            leaked = {k for x in slist for k in x} - {
+                "unit", "description", "load", "active", "sub", "enabled", "main_pid", "exit_code", "exit_status",
+                "result", "restarts", "active_since", "inactive_since", "triggered_by"}
+            print("services:", len(slist), "com falha", sum(x["active"] == "failed" for x in slist),
+                  "campos extras", sorted(leaked) or "nenhum")
+            ok &= not leaked
+        elif svcs:
+            print("services.list:", svcs["error"])
+        bad_svc = call("services.list", {"unit": "ssh.service"})
+        print("services.list com params:", bad_svc and bad_svc["error"]["code"])
+        ok &= bool(bad_svc and bad_svc["error"]["code"] == "invalid_params")
         bad_params = call("processes.list", {"pid": 1})
         print("processes.list com params:", bad_params and bad_params["error"]["code"])
         ok &= bool(bad_params and bad_params["error"]["code"] == "invalid_params")
