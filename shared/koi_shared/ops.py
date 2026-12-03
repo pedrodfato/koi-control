@@ -105,6 +105,8 @@ _SPECS = [
     OpSpec("processes.list", NoParams, False, "viewer", "agent", "Processos: PID, usuário, CPU, RAM, estado, threads"),
     # systemctl com argumentos fixos no agent; nenhum nome de unit vem de fora
     OpSpec("services.list", NoParams, False, "viewer", "agent", "Serviços systemd: estado, inicialização, reinícios"),
+    # /proc/net/{tcp,udp}[6]: portas em escuta, sem o processo dono (isso exigiria root)
+    OpSpec("net.listening", NoParams, False, "viewer", "agent", "Portas TCP/UDP em escuta"),
     OpSpec("docker.info", NoParams, False, "viewer", "docker", "Versão e contagens do Docker"),
     OpSpec("docker.containers.list", NoParams, False, "viewer", "docker", "Containers (todos), estado e health"),
     OpSpec("docker.containers.inspect", ContainerParams, False, "viewer", "docker", "Detalhe filtrado de um container"),

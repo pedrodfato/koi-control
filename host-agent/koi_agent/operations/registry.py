@@ -55,6 +55,7 @@ class Registry(ContractRegistry):
                  journal_reader_socket: str = "/run/koi-journal/reader.sock",
                  hermes_reader_socket: str = "/run/koi-hermes/reader.sock") -> None:
         # import local: o coletor puxa psutil, que o reader não precisa carregar
+        from koi_agent.collectors.net import ListeningCollector
         from koi_agent.collectors.processes import ProcessCollector
         from koi_agent.collectors.services import ServiceCollector
         from koi_agent.collectors.system import SystemCollector
@@ -63,6 +64,7 @@ class Registry(ContractRegistry):
         self.system = SystemCollector()
         self.processes = ProcessCollector()
         self.services = ServiceCollector()
+        self.net = ListeningCollector()
         docker = ReaderForwarder(docker_reader_socket)
         journal = ReaderForwarder(journal_reader_socket, prefix="journal", label="leitor do journal")
         hermes = ReaderForwarder(hermes_reader_socket, prefix="hermes", label="leitor do Hermes")
@@ -72,6 +74,7 @@ class Registry(ContractRegistry):
             "system.snapshot": lambda _p: self.system.snapshot(),
             "processes.list": lambda _p: self.processes.list(),
             "services.list": lambda _p: self.services.list(),
+            "net.listening": lambda _p: self.net.list(),
         }
         for name, spec in OPS.items():
             if spec.service == "docker":
