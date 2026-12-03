@@ -307,3 +307,12 @@ export type SshOverview = {
   accepted: { ts: number; user: string | null; ip: string; method: string | null }[];
   hourly: { t: number; failures: number; accepted: number }[];
 };
+
+export type FirewallOverview = {
+  hours: number;
+  status: { available: boolean; error: string | null; last_poll: number | null; unparsed: number; truncated: boolean };
+  summary: { blocks: number; sources: number; ports: number };
+  top_sources: { src: string; blocks: number; ports: number; last: number }[];
+  top_ports: { proto: string; dport: number | null; blocks: number; sources: number }[];
+  hourly: { t: number; blocks: number }[];
+};

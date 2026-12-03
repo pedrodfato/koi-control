@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Panel } from "../components/Panel";
 import { TimeChart, type ChartSeries } from "../components/TimeChart";
 import { api, ApiError } from "../services/api";
-import type { AuthOverview, SecurityEvent, SecurityEventDetail, SecurityState, SshOverview } from "../services/types";
+import type { AuthOverview, FirewallOverview, SecurityEvent, SecurityEventDetail, SecurityState, SshOverview } from "../services/types";
 
-type Tab = "events" | "ssh" | "auth";
+type Tab = "events" | "ssh" | "firewall" | "auth";
 type EventView = "open" | "closed" | "all";
 
 const STATE: Record<SecurityState, { text: string; tone: string }> = {
@@ -52,7 +52,7 @@ export function Security({ isAdmin }: { isAdmin: boolean }) {
         <div>
           <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Segurança</h1>
           <p className="mt-1 font-mono text-xs text-ink-3">
-            detecção por regras · não é um SIEM · firewall chega na próxima etapa
+            detecção por regras · não é um SIEM
           </p>
         </div>
         {isAdmin && (
@@ -61,6 +61,7 @@ export function Security({ isAdmin }: { isAdmin: boolean }) {
               [
                 ["events", "Eventos"],
                 ["ssh", "SSH"],
+                ["firewall", "Firewall"],
                 ["auth", "Autenticação"],
               ] as [Tab, string][]
             ).map(([id, label]) => (
@@ -84,6 +85,8 @@ export function Security({ isAdmin }: { isAdmin: boolean }) {
         <Events />
       ) : tab === "ssh" ? (
         <Ssh />
+      ) : tab === "firewall" ? (
+        <Firewall />
       ) : (
         <Auth />
       )}
@@ -532,6 +535,161 @@ function Ssh() {
           <p className="text-sm text-ink-3">{data ? "Nenhum login aceito no período." : "Carregando…"}</p>
         )}
       </Panel>
+    </div>
+  );
+}
+
+// portas com nome conhecido, só para leitura rápida da tabela
+const PORT_NAME: Record<number, string> = {
+  22: "ssh", 23: "telnet", 25: "smtp", 53: "dns", 80: "http", 110: "pop3", 123: "ntp", 143: "imap", 443: "https",
+  445: "smb", 1433: "mssql", 3306: "mysql", 3389: "rdp", 5060: "sip", 5432: "postgres", 5900: "vnc",
+  6379: "redis", 8080: "http-alt", 8443: "https-alt", 9200: "elasticsearch", 27017: "mongodb",
+};
+
+const FW_SERIES: ChartSeries[] = [{ label: "bloqueios", color: "#e0a43a", format: (v) => `${Math.round(v)}` }];
+
+function Firewall() {
+  const [hours, setHours] = useState(24);
+  const [data, setData] = useState<FirewallOverview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api
+        .get<FirewallOverview>(`/api/security/firewall?hours=${hours}`)
+        .then((d) => {
+          if (!alive) return;
+          setData(d);
+          setError(null);
+        })
+        .catch((e) => alive && setError(errorText(e)));
+    load();
+    const id = window.setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [hours]);
+
+  const chart = useMemo(() => {
+    const h = data?.hourly ?? [];
+    return { t: h.map((x) => x.t), values: [h.map((x) => x.blocks)] };
+  }, [data]);
+
+  const st = data?.status;
+  const s = data?.summary;
+
+  return (
+    <div className="space-y-4">
+      {error && <p className="glass p-3 text-sm text-crit">{error}</p>}
+      {st && (!st.available || st.unparsed > 0 || st.truncated) && (
+        <p role="status" className="glass p-3 font-mono text-xs text-warn">
+          {!st.available && `Coleta do firewall indisponível (${st.error}). `}
+          {st.unparsed > 0 && `${st.unparsed} linha(s) [UFW BLOCK] não reconhecida(s) na última coleta. `}
+          {st.truncated && "A última coleta atingiu o teto de 5000 linhas: parte dos bloqueios ficou de fora."}
+        </p>
+      )}
+
+      <Panel
+        title="Firewall (UFW) · bloqueios"
+        aside={
+          <div className="flex gap-1 font-mono text-xs">
+            {[1, 24, 168].map((h) => (
+              <button
+                key={h}
+                type="button"
+                aria-pressed={h === hours}
+                onClick={() => setHours(h)}
+                className={`rounded-md px-2 py-1 ${h === hours ? "bg-koi/20 text-ink" : "text-ink-3 hover:text-ink"}`}
+              >
+                {h === 168 ? "7d" : `${h}h`}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        <dl className="tnum mb-4 grid grid-cols-3 gap-x-6 font-mono text-xs">
+          <div>
+            <dt className="text-ink-3">bloqueios</dt>
+            <dd className="text-lg">{s ? s.blocks : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-ink-3">origens</dt>
+            <dd className="text-lg">{s ? s.sources : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-ink-3">portas diferentes</dt>
+            <dd className="text-lg">{s ? s.ports : "—"}</dd>
+          </div>
+        </dl>
+        {chart.t.length >= 2 ? (
+          <TimeChart t={chart.t} values={chart.values} series={FW_SERIES} height={150} yFormat={(v) => `${Math.round(v)}`} ariaLabel="Bloqueios do firewall por hora" />
+        ) : (
+          <p className="text-sm text-ink-3">{data ? "Poucos dados para o gráfico por hora ainda." : "Carregando…"}</p>
+        )}
+        <p className="mt-3 font-mono text-xs text-ink-3">
+          Bloqueio é o firewall fazendo o trabalho dele: aqui é contexto, não alarme. A regra de varredura de portas fica em Alertas (desligada por
+          padrão).
+        </p>
+      </Panel>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Panel title="Origens mais bloqueadas">
+          {data && data.top_sources.length ? (
+            <table className="tnum w-full text-left font-mono text-xs">
+              <thead className="text-ink-3">
+                <tr>
+                  <th className="pb-2 font-normal">origem</th>
+                  <th className="pb-2 text-right font-normal">bloqueios</th>
+                  <th className="pb-2 text-right font-normal">portas</th>
+                  <th className="pb-2 text-right font-normal">última</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.top_sources.map((r) => (
+                  <tr key={r.src} className="border-t border-rim">
+                    <td className="py-1.5 text-ink">{r.src}</td>
+                    <td className="py-1.5 text-right">{r.blocks}</td>
+                    <td className={`py-1.5 text-right ${r.ports >= 10 ? "text-warn" : "text-ink-2"}`}>{r.ports}</td>
+                    <td className="py-1.5 text-right text-ink-3">{when(r.last)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="text-sm text-ink-3">{data ? "Nenhum bloqueio no período." : "Carregando…"}</p>
+          )}
+        </Panel>
+
+        <Panel title="Portas mais batidas">
+          {data && data.top_ports.length ? (
+            <table className="tnum w-full text-left font-mono text-xs">
+              <thead className="text-ink-3">
+                <tr>
+                  <th className="pb-2 font-normal">porta</th>
+                  <th className="pb-2 text-right font-normal">bloqueios</th>
+                  <th className="pb-2 text-right font-normal">origens</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.top_ports.map((p) => (
+                  <tr key={`${p.proto}-${p.dport}`} className="border-t border-rim">
+                    <td className="py-1.5 text-ink">
+                      {p.dport ?? "—"}/{p.proto.toLowerCase()}
+                      {p.dport != null && PORT_NAME[p.dport] && <span className="text-ink-3"> · {PORT_NAME[p.dport]}</span>}
+                    </td>
+                    <td className="py-1.5 text-right">{p.blocks}</td>
+                    <td className="py-1.5 text-right text-ink-2">{p.sources}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="text-sm text-ink-3">{data ? "Nenhum bloqueio no período." : "Carregando…"}</p>
+          )}
+        </Panel>
+      </div>
     </div>
   );
 }
