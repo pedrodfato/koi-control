@@ -49,9 +49,10 @@ class ContractRegistry:
 
 
 class Registry(ContractRegistry):
-    """koi-agent: operações de sistema locais; docker.* só encaminhadas ao reader."""
+    """koi-agent: operações de sistema locais; docker.* e journal.* só encaminhadas aos leitores."""
 
-    def __init__(self, docker_reader_socket: str = "/run/koi-docker/reader.sock") -> None:
+    def __init__(self, docker_reader_socket: str = "/run/koi-docker/reader.sock",
+                 journal_reader_socket: str = "/run/koi-journal/reader.sock") -> None:
         # import local: o coletor puxa psutil, que o reader não precisa carregar
         from koi_agent.collectors.processes import ProcessCollector
         from koi_agent.collectors.services import ServiceCollector
@@ -61,7 +62,8 @@ class Registry(ContractRegistry):
         self.system = SystemCollector()
         self.processes = ProcessCollector()
         self.services = ServiceCollector()
-        forwarder = ReaderForwarder(docker_reader_socket)
+        docker = ReaderForwarder(docker_reader_socket)
+        journal = ReaderForwarder(journal_reader_socket, prefix="journal", label="leitor do journal")
         handlers: dict[str, Handler] = {
             "agent.ping": lambda _p: {"pong": True},
             "system.info": lambda _p: self.system.info(),
@@ -71,5 +73,7 @@ class Registry(ContractRegistry):
         }
         for name, spec in OPS.items():
             if spec.service == "docker":
-                handlers[name] = forwarder.handler(name)
+                handlers[name] = docker.handler(name)
+            elif spec.service == "journal":
+                handlers[name] = journal.handler(name)
         super().__init__(handlers)

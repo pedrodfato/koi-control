@@ -18,7 +18,7 @@ def _user_uids(raw: str | None) -> frozenset[int]:
 
 @dataclass(frozen=True)
 class AgentConfig:
-    """Configuração de um servidor de operações (koi-agent ou koi-docker-reader)."""
+    """Configuração de um servidor de operações (koi-agent, koi-docker-reader ou koi-journal-reader)."""
 
     socket_path: str = "/run/koi/agent.sock"
     # grupo dono do socket (chmod 0660). None = não altera o dono.
@@ -30,6 +30,8 @@ class AgentConfig:
     op_timeout: float = 15.0
     # só o koi-agent: para onde encaminhar as operações docker.*
     docker_reader_socket: str = "/run/koi-docker/reader.sock"
+    # só o koi-agent: para onde encaminhar as operações journal.*
+    journal_reader_socket: str = "/run/koi-journal/reader.sock"
 
     @classmethod
     def from_env(cls, prefix: str = "KOI_AGENT_", default_socket: str | None = None) -> "AgentConfig":
@@ -40,4 +42,5 @@ class AgentConfig:
             allowed_uids=_int_set(env.get(f"{prefix}ALLOWED_UIDS")) | _user_uids(env.get(f"{prefix}ALLOWED_USERS")),
             allowed_gids=_int_set(env.get(f"{prefix}ALLOWED_GIDS")),
             docker_reader_socket=env.get("KOI_AGENT_DOCKER_READER_SOCKET", cls.docker_reader_socket),
+            journal_reader_socket=env.get("KOI_AGENT_JOURNAL_READER_SOCKET", cls.journal_reader_socket),
         )

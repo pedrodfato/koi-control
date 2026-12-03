@@ -3,7 +3,9 @@
 A API só envia operações que estão aqui. Quem executa depende de ``service``:
 - "agent":  o koi-agent executa localmente (sem privilégios);
 - "docker": o koi-agent só encaminha para o koi-docker-reader, que é o único
-            processo com acesso ao socket do Docker.
+            processo com acesso ao socket do Docker;
+- "journal": o koi-agent só encaminha para o koi-journal-reader, que é o único
+             processo com o grupo systemd-journal (lê o journal inteiro).
 Qualquer outro nome é rejeitado na API, no agent e no reader.
 
 Nesta fase NENHUMA operação Docker é mutável (test_docker_contract garante).
@@ -14,10 +16,17 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from koi_shared.validators import ContainerRef, LogSinceSeconds, LogTail
+from koi_shared.validators import (
+    ContainerRef,
+    JournalLines,
+    JournalSinceSeconds,
+    LogSinceSeconds,
+    LogTail,
+    ServiceUnit,
+)
 
 Role = Literal["admin", "viewer"]
-Service = Literal["agent", "docker"]
+Service = Literal["agent", "docker", "journal"]
 
 
 class NoParams(BaseModel):
@@ -46,6 +55,14 @@ class LogsParams(BaseModel):
     since_seconds: LogSinceSeconds = 0  # 0 = sem filtro de tempo
 
 
+class UnitLogsParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    unit: ServiceUnit
+    lines: JournalLines = 200
+    since_seconds: JournalSinceSeconds = 0  # 0 = sem filtro de tempo
+
+
 @dataclass(frozen=True)
 class OpSpec:
     name: str
@@ -71,6 +88,8 @@ _SPECS = [
     # logs podem conter dados sensíveis: só admin, e a API audita cada leitura
     OpSpec("docker.containers.logs", LogsParams, False, "admin", "docker", "Logs recentes (tail), sem follow"),
     OpSpec("docker.images.list", NoParams, False, "viewer", "docker", "Imagens, tamanho e uso"),
+    # logs podem conter dados sensíveis: só admin, e a API audita cada leitura
+    OpSpec("journal.unit_logs", UnitLogsParams, False, "admin", "journal", "Logs recentes de um serviço, sem follow"),
 ]
 
 OPS: dict[str, OpSpec] = {spec.name: spec for spec in _SPECS}

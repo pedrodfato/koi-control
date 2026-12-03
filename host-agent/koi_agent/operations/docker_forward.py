@@ -1,8 +1,8 @@
-"""Encaminha operações docker.* do koi-agent para o koi-docker-reader.
+"""Encaminha operações do koi-agent para um leitor isolado (koi-docker-reader ou koi-journal-reader).
 
-O agent NÃO fala com o Docker: só repassa a operação, já validada, ao socket
-do reader. A resposta do reader é tratada como não confiável: tamanho limitado,
-id conferido, formato validado e códigos de erro normalizados.
+O agent NÃO fala com o Docker nem lê o journal: só repassa a operação, já validada,
+ao socket do leitor. A resposta é tratada como não confiável: tamanho limitado,
+id conferido, formato validado e códigos de erro normalizados (prefixo do leitor).
 """
 
 import json
@@ -20,9 +20,12 @@ _SAFE_CODE = re.compile(r"^[a-z_]{1,40}$")
 
 
 class ReaderForwarder:
-    def __init__(self, socket_path: str, timeout: float = 12.0) -> None:
+    def __init__(self, socket_path: str, timeout: float = 12.0, prefix: str = "docker",
+                 label: str = "leitor do Docker") -> None:
         self.socket_path = socket_path
         self.timeout = timeout
+        self.prefix = prefix
+        self.label = label
 
     def handler(self, op: str):
         def forward(params: BaseModel) -> Any:
@@ -35,23 +38,23 @@ class ReaderForwarder:
         try:
             line = self._roundtrip(request.model_dump_json().encode() + b"\n")
         except (FileNotFoundError, ConnectionRefusedError, PermissionError) as exc:
-            raise OpError("docker_unavailable", "leitor do Docker indisponível") from exc
+            raise OpError(f"{self.prefix}_unavailable", f"{self.label} indisponível") from exc
         except TimeoutError as exc:
-            raise OpError("docker_timeout", "leitor do Docker não respondeu a tempo") from exc
+            raise OpError(f"{self.prefix}_timeout", f"{self.label} não respondeu a tempo") from exc
         except OSError as exc:
-            raise OpError("docker_unavailable", "falha de comunicação com o leitor do Docker") from exc
+            raise OpError(f"{self.prefix}_unavailable", f"falha de comunicação com o {self.label}") from exc
 
         if not line:
-            raise OpError("docker_unavailable", "o leitor do Docker fechou a conexão")
+            raise OpError(f"{self.prefix}_unavailable", f"o {self.label} fechou a conexão")
         try:
             response = AgentResponse.model_validate(json.loads(line))
         except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as exc:
-            raise OpError("docker_bad_response", "resposta inválida do leitor do Docker") from exc
+            raise OpError(f"{self.prefix}_bad_response", f"resposta inválida do {self.label}") from exc
         if response.id != request.id:
-            raise OpError("docker_bad_response", "id da resposta do leitor não confere")
+            raise OpError(f"{self.prefix}_bad_response", "id da resposta do leitor não confere")
         if not response.ok:
             err = response.error
-            code = err.code if err and _SAFE_CODE.match(err.code) else "docker_error"
+            code = err.code if err and _SAFE_CODE.match(err.code) else f"{self.prefix}_error"
             message = (err.message if err else "erro desconhecido")[:300]
             raise OpError(code, message)
         return response.result
@@ -68,5 +71,5 @@ class ReaderForwarder:
                     break
                 buf += chunk
                 if len(buf) > MAX_RESPONSE_BYTES:
-                    raise OpError("docker_bad_response", "resposta do leitor acima do limite")
+                    raise OpError(f"{self.prefix}_bad_response", "resposta do leitor acima do limite")
             return bytes(buf.split(b"\n", 1)[0])

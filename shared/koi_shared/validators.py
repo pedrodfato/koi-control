@@ -20,6 +20,11 @@ SystemdUnit = Annotated[
 
 # serviços e sockets do módulo Services (agent valida a saída do systemctl, API valida a entrada)
 SERVICE_UNIT_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9:_.@-]{0,200}\.(service|socket)$"
+ServiceUnit = Annotated[str, StringConstraints(pattern=SERVICE_UNIT_PATTERN, max_length=256)]
+
+# logs do journal: teto de linhas e janela de até 7 dias (sem follow)
+JournalLines = Annotated[int, Field(ge=1, le=500)]
+JournalSinceSeconds = Annotated[int, Field(ge=0, le=604_800)]
 
 # id curto/longo do Docker ou nome de container (regra do próprio Docker)
 ContainerRef = Annotated[
